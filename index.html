@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Проверка RAID серверов</title>
+<meta name="claude:search" content="Рабочая система ежемесячной проверки RAID-массивов и дисков серверов клиентов. Для каждого сервера показаны инструкция и команды вендора (LSI/AVAGO storcli, HP ssacli, Adaptec arcconf, Intel rstcli, ESXi esxcli), а если утилиты вендора нет — блоки команд встроенными средствами Windows (PowerShell) и ESXi (SSH); в поле вставляется вывод команды, страница разбирает его и выдаёт заключение. Есть отчёт-дашборд с графиками по статусам, дискам и ошибкам и акт проверки под подпись. Тёмно-синий фон, цветовая шкала статусов.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--p1:#121d47;--p2:#18255a;--line:#263572;--ink:#eef1ff;--mut:#a3aedb;--ok:#4fc1c6;--warn:#f7e463;--fail:#e8452c;--none:#3b4fd8;--unk:#8a7fd6}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);font-weight:800}
+h2{font-size:clamp(22px,2.6vw,30px);font-weight:800;margin-bottom:14px}
+h3{font-size:19px;font-weight:700}
+a{color:var(--ok)}
+.band{padding:clamp(22px,3.5vw,52px) max(4vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+pre,.scroll{overflow-x:auto}code,pre,.mono{font-family:"Red Hat Mono",ui-monospace,monospace}
+code{overflow-wrap:anywhere}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--p2);cursor:pointer;font-weight:600}
+button:hover{border-color:var(--ok)}
+button.pri{background:var(--ok);color:#06202a;border-color:var(--ok)}
+button.sm{min-height:36px;padding:4px 12px;font-size:14px}
+:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+input,textarea,select{background:#0a1230;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;width:100%}
+label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
+.mut{color:var(--mut)}
+/* header */
+header{background:linear-gradient(160deg,#0b1433,#101d52)}
+.hd{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hd p{margin:10px 0 0;color:var(--mut);max-width:58ch}
+.ctl{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px;align-items:end}
+.ctl>div{width:200px}
+.sum{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.sum svg{width:170px;height:170px;flex:none}
+.kp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;flex:1}
+.kp div{border-left:4px solid var(--c);padding-left:10px}
+.kp b{display:block;font:800 34px/1 "Red Hat Display",sans-serif}
+.kp span{font-size:14px;color:var(--mut)}
+.strip{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin-top:22px}
+.strip i{height:14px;border-radius:3px;background:var(--c)}
+nav{position:sticky;top:0;z-index:5;background:#0b1433ee;backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav .in{display:flex;gap:4px;padding:0 max(4vw,16px);overflow-x:auto}
+nav a{flex:none;padding:14px 16px;color:var(--mut);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+nav a.on{color:var(--ink);border-color:var(--ok)}
+/* check */
+.wk{display:grid;grid-template-columns:minmax(250px,330px) minmax(0,1fr);gap:24px;align-items:start}
+.list{display:grid;gap:6px}
+.sv{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:56px}
+.sv.on{border-color:var(--ok);background:var(--p2)}
+.sv i{width:12px;height:12px;border-radius:50%;background:var(--c)}
+.sv b{display:block;font-weight:700;line-height:1.2}
+.sv small{color:var(--mut);font-size:13px}
+.sv em{font-style:normal;font-size:13px;color:var(--c)}
+.pane{background:var(--p1);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,2.4vw,28px)}
+.ph{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+.tag{display:inline-block;padding:3px 10px;border-radius:99px;background:var(--p2);border:1px solid var(--line);font-size:14px;margin:2px 4px 2px 0}
+.alert{background:#3a2a0a;border:1px solid #806a1a;border-radius:10px;padding:8px 12px;margin:10px 0;font-size:15px}
+ol.steps{margin:10px 0 18px;padding-left:22px}ol.steps li{margin:4px 0}
+.cmd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:#0a1230;border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 12px;margin:6px 0}
+.cmd code{font-size:14px;color:#cfe9ff}
+.cmd small{display:block;color:var(--mut);font-size:13px}
+details{margin:8px 0}summary{cursor:pointer;color:var(--mut);min-height:32px}
+textarea#raw{min-height:220px;font:14px/1.4 "Red Hat Mono",monospace;resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.verd{display:flex;gap:16px;align-items:center;border-radius:14px;padding:16px 18px;margin-top:18px;background:color-mix(in srgb,var(--c) 18%,#0a1230);border:1px solid var(--c)}
+.verd b{font:800 26px/1.1 "Red Hat Display",sans-serif;color:var(--c)}
+.verd .dot{width:46px;height:46px;border-radius:50%;background:var(--c);flex:none;display:grid;place-items:center;color:#0b1433;font-weight:800;font-size:22px}
+ul.iss{list-style:none;padding:0;margin:12px 0}
+ul.iss li{border-left:4px solid var(--c);padding:6px 10px;margin:6px 0;background:#0a1230;border-radius:0 8px 8px 0}
+ul.iss li small{display:block;color:var(--mut)}
+ul.done{list-style:none;padding:0;margin:0 0 8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px}
+ul.done li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start;background:#0a1230;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+ul.done i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c);border:1px solid var(--c)}
+ul.done b{display:block;font-size:15px;line-height:1.25}
+ul.done small{display:block;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:14px}
+.st{font-weight:700;color:var(--c)}
+/* report */
+.rh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end;margin-bottom:22px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.card{background:var(--p1);border:1px solid var(--line);border-radius:16px;padding:18px}
+.bars .r{display:grid;grid-template-columns:minmax(110px,190px) minmax(0,1fr) 56px;gap:10px;align-items:center;margin:7px 0;font-size:14px}
+.bars .tr{display:flex;height:18px;border-radius:5px;overflow:hidden;background:#0a1230}
+.bars .tr i{background:var(--c);height:100%}
+.bars .r span:last-child{text-align:right;color:var(--mut)}
+.hist{display:flex;gap:10px;align-items:flex-end;height:190px;padding-top:10px}
+.hist .c{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%}
+.hist .stk{flex:1;width:100%;max-width:56px;display:flex;flex-direction:column-reverse;border-radius:6px;overflow:hidden;background:#0a1230}
+.hist .stk i{background:var(--c)}
+.hist small{font-size:13px;color:var(--mut)}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mut);margin-top:8px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c);margin-right:6px}
+.chk{width:100%}
+/* modal */
+dialog{border:0;padding:0;border-radius:14px;max-width:min(900px,96vw);width:100%;background:#fff;color:#111}
+dialog::backdrop{background:#000a}
+.mh{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:10px 14px;background:#0b1433;color:#eef1ff;position:sticky;top:0}
+.paper{padding:28px 34px;font:14px/1.35 "Times New Roman",serif;color:#000;background:#fff}
+.paper table{font-size:13px}.paper th,.paper td{border:1px solid #000;padding:3px 5px;color:#000}
+.paper th{background:#eee}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ok);color:#06202a;padding:10px 18px;border-radius:10px;font-weight:700;z-index:50;display:none}
+.guide th,.guide td{font-size:15px}
+@media(max-width:860px){.hd,.wk,.grid2,.rh{grid-template-columns:minmax(0,1fr)}.strip{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.bars .r{grid-template-columns:minmax(0,1fr) 48px}.bars .r .tr{grid-column:1/-1;order:3}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+
+<header class="band"><div class="in hd">
+  <div>
+    <h1 id="ttl">Проверка дисков серверов</h1>
+    <p>Ежемесячная проверка RAID-массивов и дисков у клиентов средствами вендора контроллера. Выберите сервер, выполните команды, вставьте вывод: заключение появится сразу.</p>
+    <div class="ctl">
+      <div><label for="mon">Месяц проверки</label><input type="month" id="mon"></div>
+      <div><label for="who">Проверяющий</label><input id="who" placeholder="ФИО"></div>
+      <span class="mut" id="dbst">Хранилище: подключается…</span>
+    </div>
+  </div>
+  <div>
+    <div class="sum"><svg id="donut" viewBox="0 0 170 170" role="img" aria-label="Статусы серверов"></svg><div class="kp" id="kp"></div></div>
+    <div class="strip" id="strip" aria-hidden="true"></div>
+  </div>
+</div></header>
+
+<nav><div class="in"><a href="#check" id="t-check">Проверка</a><a href="#report" id="t-report">Отчёт</a><a href="#guide" id="t-guide">Инструкция</a></div></nav>
+
+<main>
+<section class="band" id="v-check"><div class="in wk">
+  <div class="list" id="list"></div>
+  <div class="pane" id="pane"></div>
+</div></section>
+
+<section class="band" id="v-report" hidden><div class="in" id="rep"></div></section>
+
+<section class="band guide" id="v-guide" hidden><div class="in">
+  <h2>Как проводится проверка</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Порядок</h3>
+      <ol class="steps">
+        <li>Раз в месяц, 1-го числа, приходит напоминание. Проверка выполняется удалённо и <b>только на чтение</b>: ничего не перестраивать и не менять настройки массива.</li>
+        <li>Подключиться к серверу клиента (VPN клиента → RDP или принятое у клиента средство удалённого доступа).</li>
+        <li>На вкладке «Проверка» выбрать сервер, скопировать команды вендора и выполнить их в <b>cmd от имени администратора</b> (для ESXi — по SSH).</li>
+        <li>Или запустить универсальный скрипт <code>Check-RaidStatus.ps1</code>: он сам находит утилиту вендора, опрашивает контроллер и журнал событий и сохраняет отчёт в <code>C:\RaidCheck</code>.</li>
+        <li>Вставить вывод в поле, проверить заключение, нажать «Сохранить».</li>
+        <li>На вкладке «Отчёт» — сводка с графиками, копирование отчёта и акт под подпись для каждого клиента.</li>
+      </ol>
+      <div class="alert"><b>Массив Degraded или диск Failed:</b> сразу сообщить клиенту, проверить актуальность резервной копии, без необходимости не перезагружать, заменить диск на такой же модели и объёма (или больше), дождаться окончания Rebuild и проверить ещё раз.</div>
+    </div>
+    <div class="card">
+      <h3>Что считается нормой</h3>
+      <div class="scroll"><table class="stack"><thead><tr><th>Параметр</th><th>Норма</th><th>Требует внимания</th></tr></thead><tbody>
+        <tr><td>Контроллер</td><td>Optimal / OK</td><td>Degraded, Failed</td></tr>
+        <tr><td>Логические тома</td><td>Optimal, Optl, OK, Normal</td><td>Degraded, Dgrd, Offline, Interim Recovery, Rebuilding</td></tr>
+        <tr><td>Физические диски</td><td>Online, Onln, OK, Hot Spare</td><td>Failed, Offline, Missing, Rebuild, Predictive Failure, UBad</td></tr>
+        <tr><td>Media Error</td><td>0</td><td>&gt; 0, особенно рост за месяц</td></tr>
+        <tr><td>Predictive / SMART</td><td>0 / No</td><td>&gt; 0 / Yes — диск под замену</td></tr>
+        <tr><td>Батарея кэша</td><td>Optimal, кэш Write Back</td><td>Failed, кэш Write Through</td></tr>
+        <tr><td>Журнал (30 дней)</td><td>нет ошибок дисков</td><td>disk 7/11/51/153/154, reset 129, NTFS 55/98</td></tr>
+        <tr><td>Свободное место</td><td>&gt; 15%</td><td>&lt; 10%</td></tr>
+      </tbody></table></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:20px">
+    <h3>Если утилиты вендора на сервере нет</h3>
+    <p>Проверка выполняется встроенными средствами ОС, без установки программ. Готовые блоки команд — в карточке каждого сервера, раздел «Если утилиты вендора нет»; вывод вставляется в то же поле и разбирается автоматически.</p>
+    <div class="grid2">
+      <div><b>Windows</b> (PowerShell от администратора)
+        <ul><li>контроллеры: <code>Win32_SCSIController</code>;</li><li>диски, здоровье, температура, неисправленные ошибки чтения, износ SSD: <code>Get-PhysicalDisk</code> + <code>Get-StorageReliabilityCounter</code>;</li><li>прогноз отказа SMART: <code>MSStorageDriver_FailurePredictStatus</code>;</li><li>Storage Spaces, тома и свободное место;</li><li>журнал System/Application за 30 дней: драйверы RAID (megasas, arcsas, HpCISSs2, SmartPqi, iaStor, MR_MONITOR), disk 7/11/51/153/154, StorPort 129, NTFS 55/98.</li></ul></div>
+      <div><b>VMware ESXi</b> (SSH на хост)
+        <ul><li>адаптеры и их драйверы: <code>esxcfg-scsidevs -a</code>;</li><li>устройства и статус: <code>esxcli storage core device list</code>;</li><li>SMART: <code>esxcli storage core device smart get -d</code>;</li><li>место на datastore: <code>esxcli storage filesystem list</code>;</li><li>ошибки в <code>/var/log/vmkernel.log</code> и <code>vobd.log</code>.</li></ul></div>
+    </div>
+    <div class="alert"><b>Ограничение.</b> За аппаратным RAID-контроллером ОС видит только логический диск: «Healthy» в Windows или «on» в ESXi не гарантирует, что все диски массива целы. Без утилиты вендора о деградации говорит журнал драйвера RAID. Такая проверка помечается в заключении, а в рекомендациях — установить утилиту вендора (только с официального сайта, по согласованию с клиентом).</div>
+  </div>
+  <div class="card" style="margin-top:20px">
+    <h3>Универсальный скрипт для Windows-серверов</h3>
+    <p class="mut">Скопируйте текст скрипта, сохраните на сервере как <code>C:\RaidCheck\Check-RaidStatus.ps1</code> (кодировка UTF-8 с BOM — в «Блокноте»: «UTF-8 с BOM») и запустите в PowerShell от администратора. Скрипт только читает данные.</p>
+    <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File C:\RaidCheck\Check-RaidStatus.ps1 -Client "Имя клиента"</code><button class="sm" data-copy="powershell -ExecutionPolicy Bypass -File C:\RaidCheck\Check-RaidStatus.ps1 -Client &quot;Имя клиента&quot;">Копировать</button></div>
+    <div class="acts"><button class="pri" id="cpps">Копировать текст скрипта</button><span class="mut" id="pslen"></span></div>
+    <details><summary>Показать скрипт</summary><pre id="psv" style="max-height:420px;font-size:13px;background:#0a1230;padding:12px;border-radius:10px"></pre></details>
+  </div>
+</div></section>
+</main>
+
+<dialog id="dlg"><div class="mh"><b id="dlt">Акт</b><span><button class="sm pri" id="dcp">Копировать для Word</button> <button class="sm" id="dcl">Закрыть</button></span></div><div class="paper" id="dpp"></div></dialog>
+<div class="toast" id="toast"></div>
+
+<script type="text/plain" id="ps1"><#
+.SYNOPSIS
+  Проверка состояния RAID и дисков сервера Windows средствами вендора контроллера.
+  Только чтение: ничего не меняет на сервере.
+
+.DESCRIPTION
+  Ищет CLI вендора и снимает состояние:
+    LSI / AVAGO / Broadcom MegaRAID : storcli64.exe / storcli.exe / perccli64.exe / MegaCli64.exe
+    HP / HPE Smart Array            : ssacli.exe / hpssacli.exe / hpacucli.exe
+    Adaptec / Microsemi             : arcconf.exe
+    Intel RST / VROC / RSTe         : rstcli64.exe / rstcli.exe / IntelVROCCli.exe
+  Плюс в любом случае: диски по данным Windows (WMI/Storage) и ошибки дисков/драйверов RAID в журнале System за N дней.
+
+  Результат: C:\RaidCheck\<ИМЯ>_<дата>.txt и строка ИТОГ: ИСПРАВНО / ВНИМАНИЕ / НЕТ ДАННЫХ.
+
+.EXAMPLE
+  Локально на сервере (PowerShell от администратора):
+    powershell -ExecutionPolicy Bypass -File .\Check-RaidStatus.ps1 -Client "Рейлкарго SRV 1C"
+
+  Удалённо через WinRM:
+    Invoke-Command -ComputerName SRV1C -Credential (Get-Credential) -FilePath .\Check-RaidStatus.ps1 -ArgumentList "Рейлкарго SRV 1C"
+#>
+param(
+    [string]$Client = $env:COMPUTERNAME,
+    [int]$Days = 30,
+    [string]$OutDir = 'C:\RaidCheck',
+    [string[]]$ExtraToolPaths = @()
+)
+
+$ErrorActionPreference = 'Continue'
+$now = Get-Date
+$sb = New-Object System.Text.StringBuilder
+function Out-Log([string]$s = '') { [void]$sb.AppendLine($s) }
+function Out-Section([string]$t) { Out-Log ''; Out-Log ('=' * 78); Out-Log "  $t"; Out-Log ('=' * 78) }
+
+$problems = New-Object System.Collections.Generic.List[string]
+$vendorFound = New-Object System.Collections.Generic.List[string]
+
+# ---------- поиск утилит ----------
+$searchRoots = @(
+    "$env:ProgramFiles", "${env:ProgramFiles(x86)}", 'C:\', 'C:\Tools', 'C:\Utils',
+    "$env:ProgramFiles\Broadcom", "$env:ProgramFiles\LSI", "$env:ProgramFiles\MegaRAID Storage Manager",
+    "$env:ProgramFiles\LSI\StorCLI", "$env:ProgramFiles\Smart Storage Administrator\ssacli\bin",
+    "$env:ProgramFiles\HP\hpssacli\bin", "$env:ProgramFiles\Compaq\Hpacucli\Bin",
+    "$env:ProgramFiles\Adaptec\maxView Storage Manager\cmdline", "$env:ProgramFiles\Adaptec\RemoteArcconf",
+    "$env:ProgramFiles\Microsemi\maxView Storage Manager\cmdline",
+    "$env:ProgramFiles\Intel\Intel(R) Rapid Storage Technology", "$env:ProgramFiles\Intel\Intel(R) Rapid Storage Technology enterprise",
+    "$env:ProgramFiles\Intel\Intel(R) Virtual RAID on CPU"
+) + $ExtraToolPaths
+
+function Find-Tool([string[]]$names) {
+    foreach ($n in $names) {
+        $c = Get-Command $n -ErrorAction SilentlyContinue
+        if ($c) { return $c.Source }
+    }
+    foreach ($r in $searchRoots | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique) {
+        foreach ($n in $names) {
+            $p = Join-Path $r $n
+            if (Test-Path $p) { return $p }
+        }
+    }
+    # глубокий поиск в Program Files (ограниченно)
+    foreach ($r in @("$env:ProgramFiles", "${env:ProgramFiles(x86)}") | Where-Object { $_ -and (Test-Path $_) }) {
+        $hit = Get-ChildItem $r -Recurse -Depth 4 -Include $names -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit) { return $hit.FullName }
+    }
+    return $null
+}
+
+function Run-Tool([string]$exe, [string]$cmdArgs) {
+    Out-Log ''
+    Out-Log ">>> `"$exe`" $cmdArgs"
+    try {
+        $out = & cmd.exe /c "`"$exe`" $cmdArgs 2>&1"
+        $text = ($out | Out-String).TrimEnd()
+        Out-Log $text
+        return $text
+    } catch {
+        Out-Log "ОШИБКА ЗАПУСКА: $($_.Exception.Message)"
+        return ''
+    }
+}
+
+function Check-Patterns([string]$vendor, [string]$text, [hashtable]$rules) {
+    foreach ($k in $rules.Keys) {
+        $m = [regex]::Matches($text, $k, 'IgnoreCase, Multiline')
+        if ($m.Count -gt 0) {
+            $sample = ($m | Select-Object -First 3 | ForEach-Object { $_.Value.Trim() }) -join ' | '
+            $problems.Add("[$vendor] $($rules[$k]): $sample")
+        }
+    }
+}
+
+# ---------- шапка ----------
+$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+$bios = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
+Out-Log "ПРОВЕРКА СОСТОЯНИЯ ДИСКОВОЙ ПОДСИСТЕМЫ"
+Out-Log "Клиент / объект : $Client"
+Out-Log "Сервер          : $env:COMPUTERNAME  ($($cs.Manufacturer) $($cs.Model), S/N $($bios.SerialNumber))"
+Out-Log "ОС              : $($os.Caption) $($os.Version)"
+Out-Log "Время проверки  : $($now.ToString('dd.MM.yyyy HH:mm'))"
+Out-Log "Время работы    : $(if($os){ [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays,1) } else {'?'}) дн."
+
+Out-Section "RAID-контроллеры (по данным Windows)"
+Get-CimInstance Win32_SCSIController -ErrorAction SilentlyContinue |
+    Select-Object Name, Manufacturer, Status, DriverName | Format-Table -AutoSize | Out-String -Width 250 | ForEach-Object { Out-Log $_.TrimEnd() }
+
+# ---------- LSI / AVAGO / Broadcom ----------
+$storcli = Find-Tool @('storcli64.exe', 'storcli.exe', 'perccli64.exe', 'perccli.exe')
+$megacli = Find-Tool @('MegaCli64.exe', 'MegaCli.exe')
+if ($storcli) {
+    $vendorFound.Add('LSI/AVAGO/Broadcom (storcli)')
+    Out-Section "LSI / AVAGO / Broadcom MegaRAID — $storcli"
+    $t  = Run-Tool $storcli '/call show'
+    $t += Run-Tool $storcli '/call/vall show'
+    $t += Run-Tool $storcli '/call/eall/sall show'
+    $t += Run-Tool $storcli '/call/sall show'
+    $all = Run-Tool $storcli '/call/eall/sall show all'
+    $all += Run-Tool $storcli '/call/sall show all'
+    $bbu = Run-Tool $storcli '/call/bbu show'
+    $bbu += Run-Tool $storcli '/call/cv show'
+    Check-Patterns 'LSI' $t @{
+        '^\s*\d+/\d+\s+RAID\S*\s+(Dgrd|Pdgd|OfLn|Offln)\b.*$' = 'логический том деградирован/офлайн'
+        '^\s*\S+:\d+\s+\d+\s+(Offln|UBad|Failed|Rbld|Msng|DHS\s*Failed)\b.*$' = 'физический диск в проблемном состоянии'
+        'Controller Status\s*=\s*(?!Optimal|OK).+$' = 'контроллер не Optimal'
+    }
+    Check-Patterns 'LSI' $all @{
+        'Media Error Count\s*=\s*[1-9]\d*' = 'ошибки носителя на диске'
+        'Predictive Failure Count\s*=\s*[1-9]\d*' = 'диск предсказывает отказ (Predictive Failure)'
+        'S\.M\.A\.R\.T alert flagged by drive\s*=\s*Yes' = 'SMART-тревога диска'
+    }
+    Check-Patterns 'LSI' $bbu @{
+        'State\s*[:=]?\s*(Failed|Degraded|Learning Failed)' = 'батарея/CacheVault кэша неисправна'
+    }
+} elseif ($megacli) {
+    $vendorFound.Add('LSI (MegaCli)')
+    Out-Section "LSI MegaRAID — $megacli"
+    $t = Run-Tool $megacli '-AdpAllInfo -aALL -NoLog'
+    $t += Run-Tool $megacli '-LDInfo -Lall -aALL -NoLog'
+    $pd = Run-Tool $megacli '-PDList -aALL -NoLog'
+    $bbu = Run-Tool $megacli '-AdpBbuCmd -GetBbuStatus -aALL -NoLog'
+    Check-Patterns 'LSI' $t @{
+        '^State\s*:\s*(?!Optimal).+$' = 'логический том не Optimal'
+        '^\s*(Degraded|Offline|Critical Disks|Failed Disks)\s*:\s*[1-9]\d*' = 'контроллер сообщает о деградации/отказах'
+    }
+    Check-Patterns 'LSI' $pd @{
+        'Media Error Count:\s*[1-9]\d*' = 'ошибки носителя на диске'
+        'Predictive Failure Count:\s*[1-9]\d*' = 'диск предсказывает отказ'
+        'Firmware state:\s*(?!Online|Hotspare|Unconfigured\(good\)).+$' = 'физический диск не Online'
+        'Drive has flagged a S\.M\.A\.R\.T alert\s*:\s*Yes' = 'SMART-тревога диска'
+    }
+    Check-Patterns 'LSI' $bbu @{ 'Battery State\s*:\s*(?!Optimal|Operational).+$' = 'батарея кэша не в норме' }
+}
+
+# ---------- HP / HPE Smart Array ----------
+$ssacli = Find-Tool @('ssacli.exe', 'hpssacli.exe', 'hpacucli.exe')
+if ($ssacli) {
+    $vendorFound.Add('HP/HPE Smart Array')
+    Out-Section "HP / HPE Smart Array — $ssacli"
+    $t = Run-Tool $ssacli 'ctrl all show status'
+    $t += Run-Tool $ssacli 'ctrl all show config'
+    $d = Run-Tool $ssacli 'ctrl all show config detail'
+    Check-Patterns 'HP' $t @{
+        '(Controller|Cache|Battery/Capacitor) Status:\s*(?!OK).+$' = 'контроллер/кэш/батарея не OK'
+        'logicaldrive .*\((?=[^)]*(Failed|Interim Recovery|Recovering|Rebuilding|Degraded|Not Available))[^)]*\)' = 'логический диск не OK'
+        'physicaldrive .*\((?=[^)]*(Failed|Predictive Failure|Rebuilding|Missing))[^)]*\)' = 'физический диск в проблемном состоянии'
+    }
+    Check-Patterns 'HP' $d @{ 'Status:\s*(Predictive Failure|Failed)' = 'диск: Predictive Failure/Failed' }
+}
+
+# ---------- Adaptec ----------
+$arcconf = Find-Tool @('arcconf.exe')
+if ($arcconf) {
+    $vendorFound.Add('Adaptec/Microsemi')
+    Out-Section "Adaptec / Microsemi — $arcconf"
+    $list = Run-Tool $arcconf 'list nologs'
+    $ids = [regex]::Matches($list, 'Controller\s+(\d+)\s*:') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique
+    if (-not $ids) { $ids = @('1') }
+    foreach ($id in $ids) {
+        $t = Run-Tool $arcconf "getconfig $id AD nologs"
+        $t += Run-Tool $arcconf "getconfig $id LD nologs"
+        $pd = Run-Tool $arcconf "getconfig $id PD nologs"
+        $sm = Run-Tool $arcconf "getsmartstats $id tabular nologs"
+        Check-Patterns 'Adaptec' $t @{
+            'Controller Status\s*:\s*(?!Optimal).+$' = 'контроллер не Optimal'
+            'Status of [Ll]ogical [Dd](evice|rive)\s*:\s*(?!Optimal).+$' = 'логический том не Optimal'
+            'Defunct disk drive count\s*:\s*[1-9]' = 'есть отказавшие диски'
+            'Logical devices/Failed/Degraded\s*:\s*\d+/([1-9]\d*/\d+|\d+/[1-9]\d*)' = 'есть отказавшие/деградированные тома'
+            '(Status|Battery Status|Capacitor Status)\s*:\s*(Failed|Degraded|Not Charging)' = 'проблема с батареей/конденсатором кэша'
+        }
+        Check-Patterns 'Adaptec' $pd @{
+            '^\s*State\s*:\s*(Failed|Rebuilding|Offline|Missing)\b.*$' = 'физический диск в проблемном состоянии'
+            'S\.M\.A\.R\.T\. warnings\s*:\s*[1-9]\d*' = 'SMART-предупреждения диска'
+            'S\.M\.A\.R\.T\.\s*:\s*Yes' = 'SMART-тревога'
+        }
+    }
+}
+
+# ---------- Intel RST / RSTe / VROC ----------
+$rst = Find-Tool @('rstcli64.exe', 'rstcli.exe', 'IntelVROCCli.exe', 'IntelVROCCli64.exe', 'IntelRSTCli64.exe')
+if ($rst) {
+    $vendorFound.Add('Intel RST/VROC')
+    Out-Section "Intel RST / VROC — $rst"
+    $t = Run-Tool $rst '--information --volume'
+    $t += Run-Tool $rst '--information --disk'
+    $t += Run-Tool $rst '--information --controller'
+    Check-Patterns 'Intel' $t @{
+        '^\s*State:\s*(?!Normal|Online).+$' = 'том/диск не в состоянии Normal'
+        'SMART Event on Disk|Smart Event:\s*Yes|Predicted Failure' = 'SMART-событие диска'
+        '(Degraded|Failed|Rebuild|Verify and Fix|Incompatible|Missing)' = 'деградация/отказ/перестроение'
+    }
+} else {
+    # Intel RST без CLI: состояние массива видно через WMI-провайдер драйвера, если установлен
+    $iaVol = Get-CimInstance -Namespace root\Intel_RST -ClassName Intel_Volume -ErrorAction SilentlyContinue
+    if ($iaVol) {
+        $vendorFound.Add('Intel RST (WMI)')
+        Out-Section "Intel RST — WMI root\Intel_RST"
+        $iaVol | Format-List * | Out-String | ForEach-Object { Out-Log $_.TrimEnd() }
+    }
+}
+
+# ---------- Windows: диски и тома ----------
+Out-Section "Диски по данным Windows"
+Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue |
+    Select-Object Index, Model, InterfaceType, Status, @{n='SizeGB';e={[math]::Round($_.Size/1GB,0)}} |
+    Format-Table -AutoSize | Out-String -Width 250 | ForEach-Object { Out-Log $_.TrimEnd() }
+Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue | Where-Object { $_.Status -and $_.Status -ne 'OK' } |
+    ForEach-Object { $problems.Add("[Windows] диск $($_.Index) $($_.Model): статус $($_.Status)") }
+
+if (Get-Command Get-PhysicalDisk -ErrorAction SilentlyContinue) {
+    Get-PhysicalDisk | Select-Object DeviceId, FriendlyName, MediaType, BusType, HealthStatus, OperationalStatus |
+        Format-Table -AutoSize | Out-String -Width 250 | ForEach-Object { Out-Log $_.TrimEnd() }
+    Get-PhysicalDisk | Where-Object { $_.HealthStatus -ne 'Healthy' } |
+        ForEach-Object { $problems.Add("[Windows] физ. диск $($_.FriendlyName): $($_.HealthStatus)/$($_.OperationalStatus)") }
+    Get-VirtualDisk -ErrorAction SilentlyContinue | Select-Object FriendlyName, ResiliencySettingName, HealthStatus, OperationalStatus |
+        Format-Table -AutoSize | Out-String -Width 250 | ForEach-Object { Out-Log $_.TrimEnd() }
+}
+$fp = Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus -ErrorAction SilentlyContinue
+$fp | Where-Object PredictFailure | ForEach-Object { $problems.Add("[SMART] прогноз отказа: $($_.InstanceName)") }
+
+Out-Section "Тома"
+Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue |
+    Select-Object DeviceID, VolumeName, FileSystem, @{n='SizeGB';e={[math]::Round($_.Size/1GB,1)}},
+        @{n='FreeGB';e={[math]::Round($_.FreeSpace/1GB,1)}}, @{n='Free%';e={ if($_.Size){[math]::Round($_.FreeSpace*100/$_.Size,1)} }} |
+    Format-Table -AutoSize | Out-String -Width 250 | ForEach-Object { Out-Log $_.TrimEnd() }
+Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Size -and ($_.FreeSpace / $_.Size) -lt 0.10 } |
+    ForEach-Object { $problems.Add("[Место] том $($_.DeviceID): свободно менее 10% ($([math]::Round($_.FreeSpace/1GB,1)) ГБ)") }
+
+# ---------- журнал событий ----------
+Out-Section "Ошибки дисков и RAID в журнале System за $Days дн."
+$prov = @('disk','Ntfs','volmgr','storahci','stornvme','iaStor','iaStorA','iaStorAC','iaStorAVC','iaStorV','iaVROC','RSTe',
+          'megasas','megasas2','megasas2i','megasas35','megasr','megasr2','LSI_SAS','LSI_SAS2','LSI_SAS3','LSI_SSS','percsas2i','percsas3i',
+          'HpCISSs','HpCISSs2','HpCISSs3','SmartPqi','arcsas','arcsas2','adpu320','MR_MONITOR','MegaRAID','Microsoft-Windows-StorPort')
+$ev = @()
+foreach ($p in $prov) {
+    try { $ev += Get-WinEvent -FilterHashtable @{ LogName='System'; ProviderName=$p; Level=1,2,3; StartTime=$now.AddDays(-$Days) } -ErrorAction Stop } catch {}
+}
+# события от MegaRAID Storage Manager / LSI в Application
+try { $ev += Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName='MR_MONITOR'; Level=1,2,3; StartTime=$now.AddDays(-$Days) } -ErrorAction Stop } catch {}
+$ev = $ev | Sort-Object TimeCreated -Descending
+if ($ev) {
+    Out-Log "Всего событий (ошибки и предупреждения): $($ev.Count)"
+    $ev | Group-Object ProviderName, Id | Sort-Object Count -Descending |
+        Select-Object Count, Name, @{n='Последнее';e={($_.Group | Select-Object -First 1).TimeCreated.ToString('dd.MM.yyyy HH:mm')}},
+            @{n='Текст';e={ $m = ($_.Group | Select-Object -First 1).Message; if($m){ $m.Substring(0,[Math]::Min(110,$m.Length)) -replace '\s+',' ' } }} |
+        Format-Table -AutoSize -Wrap | Out-String -Width 250 | ForEach-Object { Out-Log $_.TrimEnd() }
+    $crit = $ev | Where-Object { $_.Level -le 2 -and ($_.ProviderName -ne 'Ntfs' -or $_.Id -in 55,98,137) }
+    # 7/11/51/153/154 disk; 129 storport reset; 55/98 ntfs corruption
+    $hw = $ev | Where-Object { ($_.ProviderName -eq 'disk' -and $_.Id -in 7,11,51,153,154) -or $_.Id -eq 129 -or ($_.ProviderName -eq 'Ntfs' -and $_.Id -in 55,98) }
+    if ($hw) { $problems.Add("[Журнал] $($hw.Count) событий ввода-вывода/дисковых ошибок за $Days дн. (disk 7/11/51/153/154, reset 129, NTFS 55/98)") }
+    elseif ($crit) { $problems.Add("[Журнал] $($crit.Count) ошибок от драйверов дисков/RAID за $Days дн.") }
+} else {
+    Out-Log "Ошибок и предупреждений не найдено."
+}
+
+# ---------- итог ----------
+Out-Section "ИТОГ"
+if (-not $vendorFound.Count) {
+    Out-Log "Утилита вендора RAID НЕ НАЙДЕНА. Состояние массива оценено только по данным Windows и журнала."
+    Out-Log "Установите CLI (storcli / ssacli / arcconf / rstcli) или укажите путь: -ExtraToolPaths 'D:\tools'"
+} else {
+    Out-Log "Средства вендора: $($vendorFound -join ', ')"
+}
+if ($problems.Count) {
+    $verdict = 'ВНИМАНИЕ'
+    Out-Log "ИТОГ: ВНИМАНИЕ — найдено замечаний: $($problems.Count)"
+    $problems | Select-Object -Unique | ForEach-Object { Out-Log "  - $_" }
+} elseif ($vendorFound.Count) {
+    $verdict = 'ИСПРАВНО'
+    Out-Log "ИТОГ: ИСПРАВНО — массивы и диски в норме, ошибок не обнаружено."
+} else {
+    $verdict = 'НЕТ ДАННЫХ RAID'
+    Out-Log "ИТОГ: НЕТ ДАННЫХ RAID — Windows ошибок не видит, но контроллер не опрошен."
+}
+
+# ---------- сохранение ----------
+$safe = ($Client -replace '[\\/:*?"<>|]', '_').Trim()
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$file = Join-Path $OutDir ("{0}_{1}_{2}.txt" -f $safe, $env:COMPUTERNAME, $now.ToString('yyyy-MM-dd_HHmm'))
+[System.IO.File]::WriteAllText($file, $sb.ToString(), (New-Object System.Text.UTF8Encoding($true)))
+
+# короткая сводка в вывод (удобно для Invoke-Command)
+[pscustomobject]@{
+    Client   = $Client
+    Server   = $env:COMPUTERNAME
+    Checked  = $now.ToString('dd.MM.yyyy HH:mm')
+    Vendor   = ($vendorFound -join ', ')
+    Verdict  = $verdict
+    Issues   = (($problems | Select-Object -Unique) -join '; ')
+    Report   = $file
+}
+</script>
+
+<script>
+{
+const S=[
+ {id:'klinika',n:'Клиника семейная',s:'Лобня, Текстильная 16',v:'hp'},
+ {id:'energo',n:'Энергобезопасность',s:'сервер',v:'intel'},
+ {id:'rk-1c',n:'Рейлкарго',s:'SRV 1C',v:'avago'},
+ {id:'rk-srv',n:'Рейлкарго',s:'SRV',v:'lsi'},
+ {id:'vnnis',n:'ВННИС',s:'HyperV',v:'hp'},
+ {id:'arbat',n:'Арбат',s:'Asystem',v:'adaptec'},
+ {id:'giprogor',n:'Гипрогор',s:'fileserver',v:'unk'},
+ {id:'albion-hp',n:'Альбион',s:'HP desktop',v:'unk'},
+ {id:'albion-bb',n:'Альбион',s:'blackbox',v:'unk'},
+ {id:'fasad',n:'Фасад',s:'сервер',v:'unk',note:'Скоро замена сервера: сравнивайте с прошлым месяцем, фиксируйте всё в акте.'},
+ {id:'klassika',n:'Классика',s:'сервер',v:'unk'},
+ {id:'sovtech',n:'Современные технологии',s:'офис',v:'unk'},
+ {id:'siesta',n:'Сиеста',s:'офис, esxi2',v:'esxi'},
+ {id:'savchenko',n:'Савченко',s:'плата MSI',v:'adaptec'},
+ {id:'taletti',n:'Талетти',s:'плата MSI',v:'adaptec',url:'https://5.9.8.104/'}
+];
+const WINOS=String.raw`"=== WINOS DISK CHECK $env:COMPUTERNAME $(Get-Date -f 'dd.MM.yyyy HH:mm') ==="
+Get-CimInstance Win32_SCSIController | % { "CTRL|$($_.Name)|$($_.Status)" }
+Get-PhysicalDisk | % { $r = $_ | Get-StorageReliabilityCounter -EA SilentlyContinue; "PD|$($_.DeviceId)|$($_.FriendlyName)|$($_.MediaType)|$($_.BusType)|$([math]::Round($_.Size/1GB))|$($_.HealthStatus)|$($_.OperationalStatus)|$($r.Temperature)|$($r.ReadErrorsUncorrected)|$($r.Wear)" }
+Get-CimInstance -Namespace root\wmi MSStorageDriver_FailurePredictStatus -EA SilentlyContinue | % { "SMART|$($_.InstanceName)|$($_.PredictFailure)" }
+Get-VirtualDisk -EA SilentlyContinue | % { "VD|$($_.FriendlyName)|$($_.ResiliencySettingName)|$([math]::Round($_.Size/1GB))|$($_.HealthStatus)|$($_.OperationalStatus)" }
+Get-Volume | ? DriveLetter | % { "VOL|$($_.DriveLetter):|$($_.FileSystemLabel)|$([math]::Round($_.Size/1GB,1))|$([math]::Round($_.SizeRemaining/1GB,1))|$($_.HealthStatus)" }
+$ev = @(Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2,3;StartTime=(Get-Date).AddDays(-30)} -EA SilentlyContinue | ? { $_.ProviderName -match '^(disk|Ntfs|volmgr|storahci|stornvme|iaStor\w*|iaVROC|megasas\w*|megasr\w*|LSI_\w+|percsas\w*|HpCISSs\w*|SmartPqi|arcsas\w*|Microsoft-Windows-StorPort)$' })
+try { $ev += @(Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='MR_MONITOR';Level=1,2,3;StartTime=(Get-Date).AddDays(-30)} -EA Stop) } catch {}
+$ev | group ProviderName,Id | % { $m = "$($_.Group[0].Message)" -replace '\s+',' '; "EV|$($_.Name)|$($_.Count)|$($_.Group[0].TimeCreated.ToString('dd.MM.yyyy'))|$($m.Substring(0,[Math]::Min(140,$m.Length)))" }
+"EVTOTAL|$($ev.Count)"
+"=== END ==="`;
+const ESXOS=String.raw`echo "=== ESXI DISK CHECK $(hostname) $(date '+%d.%m.%Y %H:%M') ==="
+esxcfg-scsidevs -a
+esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.|Display Name:|   Size:|   Status:|Is SSD:|Is Local:'
+for d in $(esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.'); do echo "== $d"; esxcli storage core device smart get -d $d 2>&1; done
+echo "=== FILESYSTEMS ==="; esxcli storage filesystem list
+echo "=== LOG ==="; grep -ihE 'degraded|failed|offline|medium error|permanent device loss|lost access' /var/log/vmkernel.log /var/log/vobd.log 2>/dev/null | tail -n 40
+echo "=== END ==="`;
+const SCRIPT=c=>({c:`powershell -ExecutionPolicy Bypass -File C:\\RaidCheck\\Check-RaidStatus.ps1 -Client "${c}"`,d:'Универсальный скрипт (вкладка «Инструкция»). Вставьте содержимое C:\\RaidCheck\\*.txt'});
+const LSI={gui:'LSI Storage Authority (LSA) или MegaRAID Storage Manager',cmds:[
+ {c:'storcli64 /call show',d:'Контроллер, массивы (DG/VD) и диски (EID:Slt)'},
+ {c:'storcli64 /call/eall/sall show all',d:'Ошибки носителя, Predictive Failure, SMART по каждому диску'},
+ {c:'storcli64 /call/cv show & storcli64 /call/bbu show',d:'Батарея / CacheVault кэша'}],
+ all:'storcli64 /call show & storcli64 /call/eall/sall show all & storcli64 /call/cv show & storcli64 /call/bbu show',
+ alt:[{c:'MegaCli64 -LDInfo -Lall -aALL & MegaCli64 -PDList -aALL & MegaCli64 -AdpBbuCmd -GetBbuStatus -aALL',d:'Старые серверы с MegaCli'}]};
+const V={
+ lsi:Object.assign({t:'LSI MegaRAID'},LSI),
+ avago:Object.assign({t:'AVAGO (Broadcom) MegaRAID'},LSI),
+ intel:{t:'Intel RAID',gui:'Intel Rapid Storage Technology (RST / RSTe / VROC). Модули Intel RAID на базе LSI — Intel RAID Web Console, команды как у LSI',cmds:[
+  {c:'rstcli64 --information --volume',d:'Тома RAID и их состояние'},
+  {c:'rstcli64 --information --disk',d:'Диски, состояние, SMART'}],
+  all:'rstcli64 --information --volume & rstcli64 --information --disk',
+  alt:[{c:'IntelVROCCli --information --volume & IntelVROCCli --information --disk',d:'Платформы с VROC'},{c:LSI.all,d:'Если контроллер Intel RAID на базе LSI (RMS/RS3…)'}]},
+ hp:{t:'HP / HPE Smart Array',gui:'HPE Smart Storage Administrator (SSA); дополнительно iLO → Storage и журнал IML',cmds:[
+  {c:'ssacli ctrl all show status',d:'Контроллер, кэш, батарея'},
+  {c:'ssacli ctrl all show config',d:'Логические и физические диски'},
+  {c:'ssacli ctrl all show config detail',d:'Модели дисков, Predictive Failure'}],
+  all:'ssacli ctrl all show status & ssacli ctrl all show config & ssacli ctrl all show config detail',
+  alt:[{c:'/opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show status; /opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail',d:'Хост ESXi по SSH: полный путь, в PATH утилиты нет'},{c:'hpssacli ctrl all show config',d:'Старые версии утилиты (hpssacli / hpacucli)'}]},
+ adaptec:{t:'Adaptec (Microsemi)',gui:'maxView Storage Manager',cmds:[
+  {c:'arcconf getconfig 1 AL',d:'Всё сразу: контроллер, тома, диски, батарея'},
+  {c:'arcconf getsmartstats 1 tabular',d:'SMART-статистика дисков'}],
+  all:'arcconf getconfig 1 AL',
+  alt:[{c:'arcconf list',d:'Если контроллеров несколько — номер вместо 1'}]},
+ esxi:{t:'VMware ESXi',gui:'ESXi Host Client → Storage → Adapters / Devices; Monitor → Hardware и Events',esx:1,cmds:[
+  {c:'esxcli storage core adapter list',d:'Контроллеры хоста'},
+  {c:'esxcli storage core device list',d:'Устройства и их статус (Status: on)'},
+  {c:"for d in $(esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\\.'); do echo \"== $d\"; esxcli storage core device smart get -d $d; done",d:'SMART каждого устройства'}],
+  all:'',
+  alt:[{c:'/opt/lsi/storcli64/storcli64 /call show',d:'Если установлен VIB LSI/Broadcom (путь может отличаться)'},{c:'/opt/pmcs/arcconf getconfig 1 AL',d:'Если установлен VIB Adaptec'}]},
+ unk:{t:'Контроллер уточнить',gui:'Диспетчер устройств → «Контроллеры запоминающих устройств»',cmds:[
+  {c:'powershell "Get-CimInstance Win32_SCSIController | ft Name,Manufacturer,Status -Auto"',d:'Определить модель контроллера'}],
+  all:'',alt:[]}
+};
+const LB={ok:'Исправно',warn:'Требует внимания',fail:'Неисправно',unk:'Не распознано',none:'Не проверено'};
+const CL={ok:'var(--ok)',warn:'var(--warn)',fail:'var(--fail)',unk:'var(--unk)',none:'var(--none)',info:'var(--unk)'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=new Date();
+const curMon=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+const monName=m=>{const [y,mm]=m.split('-').map(Number);return new Date(y,mm-1,1).toLocaleDateString('ru-RU',{month:'long',year:'numeric'})};
+const LS='raidchk.v1';
+let st={mon:curMon,sel:S[0].id,recs:{},db:null,draft:{}};
+try{const o=JSON.parse(localStorage.getItem(LS)||'{}');Object.assign(st.recs,o.recs||{});if(o.who)$('#who').value=o.who;if(o.org)st.org=o.org}catch(e){}
+const keep=()=>{try{localStorage.setItem(LS,JSON.stringify({recs:st.recs,who:$('#who').value,org:st.org||''}))}catch(e){}};
+
+/* ---------- разбор вывода ---------- */
+const num=s=>(s===''||s==null)?null:+String(s).replace(',','.');
+const grab=(b,re)=>{const m=b.match(re);return m?m[1].trim():''};
+function parse(t){
+ t=(t||'').replace(/\r/g,'');
+ const r={fmt:[],ctrl:[],vols:[],disks:[],bat:[],ev:null,space:[],extra:[],kw:[]};
+ if(!t.trim())return r;
+ const D=new Map();
+ const add=d=>{const k=d.slot||('#'+D.size);d.slot=k;const o=D.get(k)||{};for(const [a,b] of Object.entries(d))if(b!==''&&b!=null&&b!==false)o[a]=b;D.set(k,o)};
+ if(/CLI Version|storcli|perccli|DG\/VD|EID:Slt/i.test(t)){
+  r.fmt.push('LSI storcli');
+  for(const m of t.matchAll(/^\s*(\d+\/\d+)\s+(RAID\d+|Cac\d+)\s+(\S+)\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+([\d.]+\s*[KMGT]B)\s*(.*)$/gm))r.vols.push({id:m[1],lvl:m[2],size:m[4],st:m[3],name:m[5].trim()});
+  for(const m of t.matchAll(/^\s*(\d*:\d+)\s+(\d+|-)\s+([A-Za-z]+)\s+(\S+)\s+([\d.]+\s*[KMGT]B)\s+(\w+)\s+(HDD|SSD)\s+\S+\s+\S+\s+\S+\s+(.+?)\s+[UDT-]\s+\S+\s*$/gm))add({slot:m[1].replace(/^:/,''),st:m[3],size:m[5],type:m[6]+' '+m[7],model:m[8].trim()});
+  for(const ch of t.split(/(?=Drive \/c\d+(?:\/e\d+)?\/s\d+ State :)/)){
+   const h=ch.match(/^Drive \/c\d+(?:\/e(\d+))?\/s(\d+) State :/);if(!h)continue;const b=ch.slice(0,1500);
+   add({slot:(h[1]?h[1]+':':'')+h[2],media:num(grab(b,/Media Error Count\s*=\s*(\d+)/)),other:num(grab(b,/Other Error Count\s*=\s*(\d+)/)),pred:num(grab(b,/Predictive Failure Count\s*=\s*(\d+)/)),smart:/S\.M\.A\.R\.T alert flagged by drive\s*=\s*Yes/i.test(b),temp:grab(b,/Drive Temperature\s*=\s*(\d+)\s*C/)});
+  }
+  const pn=grab(t,/Product Name\s*=\s*(.+)/);
+  for(const m of t.matchAll(/Controller Status\s*=\s*(.+)/g))r.ctrl.push({name:pn||'MegaRAID',st:m[1].trim()});
+  if(!r.ctrl.length&&pn)r.ctrl.push({name:pn,st:''});
+  for(const m of t.matchAll(/^\s*(CVPM\S*|iBBU\S*|BBU\S*|CVFM\S*)\s+([A-Za-z]+)/gm))r.bat.push({name:m[1],st:m[2]});
+ }
+ if(/Firmware state:|Virtual Drive:\s*\d|MegaCli/i.test(t)){
+  r.fmt.push('LSI MegaCli');
+  for(const b of t.split(/(?=Virtual Drive:\s*\d+)/).slice(1))r.vols.push({id:grab(b,/Virtual Drive:\s*(\d+)/),lvl:'RAID '+grab(b,/RAID Level\s*:\s*Primary-(\d+)/),size:grab(b,/^Size\s*:\s*(.+)$/m),st:grab(b,/^State\s*:\s*(.+)$/m),name:grab(b,/^Name\s*:\s*(.*)$/m)});
+  for(const b of t.split(/(?=Enclosure Device ID:)/).slice(1)){
+   if(!/Slot Number/.test(b))continue;
+   add({slot:grab(b,/Enclosure Device ID:\s*(\S+)/)+':'+grab(b,/Slot Number:\s*(\d+)/),st:grab(b,/Firmware state:\s*([^,\n]+)/),size:grab(b,/Raw Size:\s*([\d.]+\s*[KMGT]B)/),model:grab(b,/Inquiry Data:\s*(.+)/).replace(/\s+/g,' '),media:num(grab(b,/Media Error Count:\s*(\d+)/)),other:num(grab(b,/Other Error Count:\s*(\d+)/)),pred:num(grab(b,/Predictive Failure Count:\s*(\d+)/)),smart:/S\.M\.A\.R\.T alert\s*:\s*Yes/i.test(b),type:grab(b,/PD Type:\s*(\S+)/),temp:grab(b,/Drive Temperature\s*:\s*(\d+)/)});
+  }
+  const pn=grab(t,/Product Name\s*:\s*(.+)/);if(pn&&!r.ctrl.length)r.ctrl.push({name:pn,st:''});
+  for(const m of t.matchAll(/Battery State\s*:\s*(.+)/g))r.bat.push({name:'BBU',st:m[1].trim()});
+ }
+ if(/Smart Array|ssacli|logicaldrive \d|physicaldrive \S+/i.test(t)){
+  r.fmt.push('HP ssacli');
+  const cs=[...t.matchAll(/Controller Status:\s*(.+)/g)].map(m=>m[1].trim());let i=0;const seen=new Set();
+  for(const m of t.matchAll(/^\s*(.*?(?:Smart Array|Smart RAID|SmartArray|P\d{3}\w*|E\d{3}\w*).*?) in Slot (\S+)/gm)){const n=m[1].trim()+' (слот '+m[2]+')';if(seen.has(n))continue;seen.add(n);r.ctrl.push({name:n,st:cs[i++]||''})}
+  if(!r.ctrl.length&&cs.length)r.ctrl.push({name:'Smart Array',st:cs[0]});
+  for(const m of t.matchAll(/(Cache Status|Battery\/Capacitor Status):\s*(.+)/g))r.bat.push({name:m[1],st:m[2].trim()});
+  for(const m of t.matchAll(/logicaldrive (\d+) \(([^,]+), (RAID [^,]+), ([^)]+)\)/g))r.vols.push({id:m[1],lvl:m[3],size:m[2],st:m[4].trim(),name:''});
+  for(const m of t.matchAll(/physicaldrive (\S+) \(([^)]*)\)/g)){const p=m[2].split(',').map(s=>s.trim());add({slot:m[1],type:p.find(x=>/SAS|SATA|SSD|HDD|NVMe/i.test(x))||'',size:p.find(x=>/\d\s*[GT]B/i.test(x))||'',st:p[p.length-1]})}
+  for(const b of t.split(/(?=^\s*physicaldrive \S+\s*$)/m)){const h=b.match(/^\s*physicaldrive (\S+)\s*$/m);if(!h)continue;add({slot:h[1],model:grab(b,/^\s*Model:\s*(.+)$/m).replace(/\s+/g,' '),st:grab(b,/^\s*Status:\s*(.+)$/m),temp:grab(b,/Current Temperature \(C\):\s*(\d+)/)})}
+ }
+ if(/arcconf|Logical [Dd]evice number|Controller Model|Reported Location|Status of [Ll]ogical/i.test(t)){
+  r.fmt.push('Adaptec arcconf');
+  const cm=grab(t,/Controller Model\s*:\s*(.+)/),cst=grab(t,/Controller Status\s*:\s*(.+)/);if(cm||cst)r.ctrl.push({name:cm||'Adaptec',st:cst});
+  for(const b of t.split(/(?=Logical [Dd]evice number \d+)/).slice(1))r.vols.push({id:grab(b,/number (\d+)/),name:grab(b,/Logical [Dd]evice name\s*:\s*(.*)/),lvl:'RAID '+grab(b,/RAID level\s*:\s*(\S+)/),size:grab(b,/^\s*Size\s*:\s*(.+)$/m),st:grab(b,/Status of [Ll]ogical [Dd]evice\s*:\s*(.+)/)});
+  for(const b of t.split(/(?=^\s*Device #\d+)/m).slice(1)){
+   if(!/^\s*State\s*:/m.test(b)||/Device is an? Enclosure/i.test(b))continue;
+   const loc=grab(b,/Reported Location\s*:\s*(.+)/)||grab(b,/Reported Channel,Device(?:\(T:L\))?\s*:\s*(.+)/);const sl=loc.match(/Slot\s*(\d+)/i);
+   add({slot:'#'+grab(b,/Device #(\d+)/)+(sl?' (слот '+sl[1]+')':''),st:grab(b,/^\s*State\s*:\s*(.+)$/m),model:(grab(b,/^\s*Vendor\s*:\s*(.+)$/m)+' '+grab(b,/^\s*Model\s*:\s*(.+)$/m)).trim(),size:grab(b,/Total Size\s*:\s*(.+)/),smart:/S\.?M\.?A\.?R\.?T\.?\s*:\s*Yes/i.test(b),smartw:num(grab(b,/S\.?M\.?A\.?R\.?T\.? warnings\s*:\s*(\d+)/i))});
+  }
+  for(const m of t.matchAll(/(?:Battery|Capacitor|Backup Unit)[^\n]*\n(?:[^\n]*\n){0,6}?\s*Status\s*:\s*(.+)/g))r.bat.push({name:'Батарея / ZMCP',st:m[1].trim()});
+ }
+ if(/--VOLUME INFORMATION--|--DISK INFORMATION--|rstcli|VROC/i.test(t)){
+  r.fmt.push('Intel RST');
+  for(const b of t.split(/\n\s*\n/)){
+   if(/Raid Level:/i.test(b))r.vols.push({id:'',name:grab(b,/Name:\s*(.+)/),lvl:'RAID '+grab(b,/Raid Level:\s*(.+)/),size:grab(b,/Size:\s*(.+)/),st:grab(b,/State:\s*(.+)/)});
+   else if(/Disk Type:|Serial Number:/i.test(b)&&/State:/i.test(b))add({slot:grab(b,/^\s*ID:\s*(.+)$/m)||grab(b,/Port:\s*(.+)/),st:grab(b,/State:\s*(.+)/),model:grab(b,/Model:\s*(.+)/),size:grab(b,/Size:\s*(.+)/),type:grab(b,/Disk Type:\s*(.+)/),smart:/SMART Event[^\n]*Yes|Predicted Failure:\s*Yes/i.test(b)});
+  }
+ }
+ if(/ESXI DISK CHECK|Display Name:|esxcli|Health Status/i.test(t)){
+  r.fmt.push(/ESXI DISK CHECK/.test(t)?'ESXi (встроенные средства, SSH)':'ESXi esxcli');
+  for(const m of t.matchAll(/^(vmhba\d+)\s+(\S+)\s+\S+\s+\S+\s+(?:\([^)]*\)\s+)?(.+)$/gm))r.ctrl.push({name:m[1]+' '+m[3].trim()+' (драйвер '+m[2]+')',st:''});
+  const dl=t.split(/^=== FILESYSTEMS ===/m)[0];
+  for(const b of dl.split(/(?=^(?:naa|t10|eui|mpx)\.\S+\s*$)/m)){const h=b.match(/^((?:naa|t10|eui|mpx)\.\S+)\s*$/m);if(!h||!/Display Name:/.test(b))continue;const sz=num(grab(b,/^\s*Size:\s*(\d+)/m));const raid=/MegaRAID|PERC|LOGICAL VOLUME|Adaptec|RAID|ServeRAID|Smart Array|AVAGO|LSI|DELL|HP Logical|HPE Logical|ASR\d|Intel Raid/i.test(grab(b,/Display Name:\s*(.+)/));const o={slot:h[1].slice(0,28),model:grab(b,/Display Name:\s*(.+)/),size:sz?Math.round(sz/1024)+' GB':'',st:grab(b,/^\s*Status:\s*(.+)$/m),type:/Is SSD:\s*true/.test(b)?'SSD':''};if(raid)r.vols.push({id:o.slot,name:o.model,lvl:'логический диск RAID',size:o.size,st:o.st});else add(o)}
+  for(const b of t.split(/(?=^== \S+)/m)){const h=b.match(/^== (\S+)/);if(!h)continue;const k=h[1].slice(0,28);if(r.vols.some(v=>v.id===k))continue;const hs=grab(b,/Health Status\s+(\S+)/);if(!hs)continue;add({slot:k,health:hs,temp:grab(b,/Drive Temperature\s+(\d+)/),realloc:num(grab(b,/Reallocated Sector Count\s+(\d+)/)),pend:num(grab(b,/(?:Current )?Pending Sector Count\s+(\d+)/))})}
+  for(const m of t.matchAll(/^(\/vmfs\/volumes\/\S+)\s+(\S+)\s+\S+\s+(?:true|false)\s+(VMFS-\d|vfat|VFFS|vsan|NFS\S*)\s+(\d+)\s+(\d+)\s*$/gm)){const sz=+m[4],fr=+m[5];if(sz>0&&/VMFS/.test(m[3]))r.space.push({vol:m[2],label:m[3],size:Math.round(sz/2**30),free:Math.round(fr/2**30),pct:Math.round(fr/sz*1000)/10})}
+  const lg=(t.split(/^=== LOG ===/m)[1]||'').split(/^=== END ===/m)[0].split('\n').map(s=>s.trim()).filter(Boolean);
+  if(/ESXI DISK CHECK/.test(t)&&!r.fmt.some(f=>/ssacli|storcli|MegaCli|arcconf|Intel RST/.test(f))&&r.ctrl.some(c=>/lsi_mr3|megaraid|lsi_msgpt|smartpqi|aacraid|hpsa|nhpsa|perc|ciss/i.test(c.name)))r.extra.push({src:'info',text:'Проверка без утилиты вендора: ESXi видит только логические диски RAID, состояние отдельных дисков за контроллером видно лишь по журналу'});
+  if(/=== LOG ===/.test(t)){
+   const hd=t.match(/ESXI DISK CHECK \S+ (\d\d)\.(\d\d)\.(\d{4})/),now=hd?Date.UTC(+hd[3],hd[2]-1,+hd[1]):Date.now();
+   const recent=lg.filter(s=>{const m=s.match(/^(\d{4}-\d\d-\d\d)T/);return !m||now-Date.parse(m[1])<=30*864e5});
+   const DISK=/naa\.|t10\.|eui\.|mpx\.|vmhba|scsi|medium error|permanent device loss|lost access|\bAPD\b|\bPDL\b|H:0x|sense data|degraded|vmfs|datastore|\blun\b|smartpqi|lsi_mr3|nhpsa|aacraid|megaraid/i,NOTD=/hpilo|VmAnon|uplink|vmnic|netCorrelator/i;
+   const dk=recent.filter(s=>DISK.test(s)&&!NOTD.test(s)),other=recent.length-dk.length;
+   r.ev=dk.length;
+   if(dk.length)r.extra.push({src:'Журнал',text:`В журналах ESXi (vmkernel/vobd) за 30 дней ${dk.length} строк об ошибках дисков, например: ${dk[dk.length-1].slice(0,160)}`});
+   if(other)r.extra.push({src:'note',text:`В журнале ESXi за 30 дней ещё ${other} строк не о дисках (сеть, память, агенты HPE)`,rec:'На заключение по дискам не влияет; при необходимости разобрать отдельно'});
+  }
+ }
+ if(/=== WINOS DISK CHECK|^PD\|/m.test(t)){
+  r.fmt.push('Windows (встроенные средства)');
+  let raidCtl=false;
+  for(const m of t.matchAll(/^CTRL\|([^|]*)\|(.*)$/gm)){if(/MegaRAID|PERC|LSI|Avago|Smart Array|Adaptec|RAID|SmartPqi|Microsemi/i.test(m[1]))raidCtl=true;if(!/Microsoft Storage Spaces|Hyper-V|Microsoft iSCSI|Virtual/i.test(m[1]))r.ctrl.push({name:m[1].trim(),st:m[2].trim()})}
+  for(const m of t.matchAll(/^PD\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\s*$/gm)){
+   const st=m[6].trim()+(m[7].trim()&&m[7].trim()!=='OK'?' / '+m[7].trim():'');
+   if(/MegaRAID|MR\d|PERC|LOGICAL VOLUME|Adaptec|RAID|ServeRAID|Smart Array|ASR\d|Virtual Disk/i.test(m[2])){raidCtl=true;r.vols.push({id:'Disk '+m[1],name:m[2].trim(),lvl:'логический диск RAID',size:m[5]+' GB',st})}
+   else add({slot:'Disk '+m[1],model:m[2].trim(),type:(m[4]+' '+m[3]).trim(),size:m[5]+' GB',st,temp:m[8].trim()&&m[8].trim()!=='0'?m[8].trim():'',media:num(m[9].trim()),wear:num(m[10].trim())});
+  }
+  for(const m of t.matchAll(/^SMART\|([^|]*)\|True\s*$/gim))r.extra.push({src:'SMART',text:'Windows: SMART прогнозирует отказ устройства '+m[1].trim()});
+  for(const m of t.matchAll(/^VD\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(.*)$/gm))r.vols.push({id:'',name:m[1].trim(),lvl:'Storage Spaces '+m[2].trim(),size:m[3]+' GB',st:m[4].trim()+(m[5].trim()!=='OK'?' / '+m[5].trim():'')});
+  for(const m of t.matchAll(/^VOL\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(.*)$/gm)){const sz=num(m[3]),fr=num(m[4]);if(sz)r.space.push({vol:m[1],label:m[2].trim(),size:sz,free:fr,pct:Math.round(fr/sz*1000)/10})}
+  const tot=grab(t,/^EVTOTAL\|(\d+)/m);if(tot!=='')r.ev=+tot;
+  for(const m of t.matchAll(/^EV\|([^,|]+),\s*(\d+)\|(\d+)\|([^|]*)\|(.*)$/gm)){
+   const p=m[1].trim(),id=+m[2],n=m[3],msg=m[5].trim();
+   const drv=/megasas|megasr|LSI_|percsas|HpCISS|SmartPqi|arcsas|iaStor|iaVROC|MR_MONITOR/i.test(p);
+   if(drv&&/degrad|fail|offline|missing|predict|rebuild|removed|bad|error/i.test(msg))r.extra.push({src:'RAID',text:`Драйвер RAID (${p}, событие ${id}) ${n} раз, последний ${m[4]}: ${msg}`});
+   else if((p==='disk'&&[7,11,51,153,154].includes(id))||id===129||(p==='Ntfs'&&[55,98].includes(id)))r.extra.push({src:'Журнал',text:`${p} ${id}: ${n} раз за 30 дней, последний ${m[4]}: ${msg.slice(0,110)}`});
+  }
+  if(raidCtl)r.extra.push({src:'info',text:'Проверка без утилиты вендора: Windows видит только логические диски RAID, состояние отдельных дисков за контроллером видно лишь по журналу драйвера'});
+ }
+ if(/ПРОВЕРКА СОСТОЯНИЯ ДИСКОВОЙ ПОДСИСТЕМЫ/.test(t)){
+  r.fmt.push('скрипт Check-RaidStatus');
+  r.meta={server:grab(t,/Сервер\s*:\s*(.+)/),os:grab(t,/ОС\s*:\s*(.+)/),when:grab(t,/Время проверки\s*:\s*(.+)/)};
+  for(const m of t.matchAll(/^([A-Z]:)\s+(.*?)\s*(NTFS|ReFS|FAT32|exFAT)\s+([\d.,]+)\s+([\d.,]+)\s+([\d.,]+)\s*$/gm))r.space.push({vol:m[1],label:m[2].trim(),size:num(m[4]),free:num(m[5]),pct:num(m[6])});
+  const e=grab(t,/Всего событий \(ошибки и предупреждения\):\s*(\d+)/);r.ev=e?+e:(/Ошибок и предупреждений не найдено/.test(t)?0:null);
+  for(const m of t.matchAll(/^\s*-\s*\[(Журнал|Windows|SMART)\]\s*(.+)$/gm))r.extra.push({src:m[1],text:m[2].trim()});
+  if(/Утилита вендора RAID НЕ НАЙДЕНА/.test(t))r.novendor=true;
+ }
+ r.disks=[...D.values()];
+ if(!r.vols.length&&!r.disks.length){
+  r.kw=[...new Set([...t.matchAll(/\b(Degraded|Failed|Offline|Rebuild(?:ing)?|Predictive Failure|Missing|Critical)\b/gi)].map(m=>m[1].toLowerCase()))];
+  if(!r.fmt.length)r.fmt.push('формат не распознан');
+ }
+ return r;
+}
+const OKV=/^(optl|optimal|ok|normal|online|ready|healthy|on)\b/i;
+const OKD=/^(healthy|onln|online|ok|normal|ghs|dhs|hot ?spare|ugood|unconfigured\(good\)|ready|on|optimal|jbod|spare)/i;
+const BUSY=/rbld|rebuild|recover|initiali|bgi|verify|copyback|cpybck/i;
+const OKB=/^(optimal|ok|normal|good|ready|not configured|charging|learning|temporarily)/i;
+// Что проверено: пункты проверки с результатом (s: ok | warn | fail | none — не проверялось)
+function chk(p){
+ const L=[],cnt=(a,f)=>a.filter(f).length,ru=(n,a,b,c)=>{const m=n%10,h=n%100;return n+' '+(m===1&&h!==11?a:m>=2&&m<=4&&(h<12||h>14)?b:c)};
+ L.push({k:'Средство проверки',d:p.fmt.join(', ')||'—',s:/не распознан/.test(p.fmt.join())?'none':'info'});
+ if(p.ctrl.length){const bad=cnt(p.ctrl,c=>c.st&&!OKV.test(c.st));L.push({k:'RAID-контроллер',d:p.ctrl.map(c=>c.name+(c.st?' — '+c.st:'')).join('; '),s:bad?'warn':'ok'})}
+ else L.push({k:'RAID-контроллер',d:'не проверялся',s:'none'});
+ if(p.bat.length){const bad=cnt(p.bat,b=>!OKB.test(b.st));L.push({k:'Кэш и батарея контроллера',d:p.bat.map(b=>b.name+': '+b.st).join('; '),s:bad?'warn':'ok'})}
+ else L.push({k:'Кэш и батарея контроллера',d:'не проверялись',s:'none'});
+ if(p.vols.length){const bad=cnt(p.vols,v=>!OKV.test(v.st)),busy=cnt(p.vols,v=>!OKV.test(v.st)&&BUSY.test(v.st));L.push({k:'Логические тома (массивы RAID)',d:`${ru(p.vols.length,'том','тома','томов')}: ${p.vols.map(v=>(v.lvl||'')+' '+(v.size||'')+' — '+(v.st||'—')).join('; ')}`,s:bad?(bad===busy?'warn':'fail'):'ok'})}
+ else L.push({k:'Логические тома (массивы RAID)',d:'не проверялись',s:'none'});
+ const D=p.disks||[];
+ if(D.length){
+  const bad=cnt(D,d=>d.st&&!OKD.test(d.st)),busy=cnt(D,d=>d.st&&!OKD.test(d.st)&&BUSY.test(d.st));
+  L.push({k:'Состояние физических дисков',d:`${ru(D.length,'диск','диска','дисков')}, в норме ${D.length-bad}`+(bad?`, с замечаниями ${bad}`:''),s:bad?(bad===busy?'warn':'fail'):'ok'});
+  const has=f=>D.some(f);
+  if(has(d=>d.media!=null||d.other!=null)){const n=D.reduce((a,d)=>a+(d.media||0),0);L.push({k:'Ошибки носителя (media errors)',d:n?`всего ${n}`:'ошибок нет',s:n?'warn':'ok'})}
+  if(has(d=>d.pred!=null)){const n=cnt(D,d=>d.pred>0);L.push({k:'Прогноз отказа (Predictive Failure)',d:n?`у ${ru(n,'диска','дисков','дисков')}`:'нет',s:n?'fail':'ok'})}
+  else if(has(d=>/predict/i.test(d.st||'')))L.push({k:'Прогноз отказа (Predictive Failure)',d:'есть диски с прогнозом отказа',s:'fail'});
+  if(has(d=>d.smart||d.health||d.smartw!=null||d.realloc!=null||d.pend!=null)){const n=cnt(D,d=>d.smart||d.smartw>0||(d.health&&!/ok|good|pass|healthy/i.test(d.health))||d.realloc>0||d.pend>0);L.push({k:'SMART дисков',d:n?`замечания у ${ru(n,'диска','дисков','дисков')}`:'без замечаний',s:n?'warn':'ok'})}
+  if(has(d=>d.temp)){const mx=Math.max(...D.map(d=>+d.temp||0));L.push({k:'Температура дисков',d:`максимум ${mx} °C`,s:mx>55?'warn':'ok'})}
+  if(has(d=>d.wear!=null)){const mx=Math.max(...D.map(d=>d.wear||0));L.push({k:'Износ SSD',d:`максимум ${mx}%`,s:mx>=80?'warn':'ok'})}
+ } else L.push({k:'Состояние физических дисков',d:'не проверялось',s:'none'});
+ L.push(p.ev==null?{k:'Журнал событий за 30 дней',d:'не проверялся',s:'none'}:{k:'Журнал событий за 30 дней',d:p.ev?`${p.ev} ошибок и предупреждений дисков`:'ошибок дисков нет',s:p.ev?'warn':'ok'});
+ if(p.space.length){const mn=Math.min(...p.space.map(s=>s.pct));L.push({k:'Свободное место на томах',d:p.space.map(s=>`${s.vol} ${s.pct}%`).join(', '),s:mn<10?'warn':'ok'})}
+ else L.push({k:'Свободное место на томах',d:'не проверялось',s:'none'});
+ return L;
+}
+const CHI={ok:'✓',warn:'!',fail:'×',none:'—',info:'i'},CHT={ok:'в норме',warn:'замечание',fail:'неисправность',none:'не проверялось',info:'—'};
+function judge(r){
+ const I=[];const A=(l,t,rec)=>I.push({l,t,rec});
+ for(const v of r.vols){if(!v.st||OKV.test(v.st))continue;const n=`Том ${v.name||v.id} (${v.lvl})`;
+  if(BUSY.test(v.st))A('warn',`${n}: ${v.st}, идёт перестроение или проверка`,'Дождаться окончания и повторить проверку');
+  else A('fail',`${n}: ${v.st}`,'Срочно: массив без избыточности. Проверить резервную копию, заменить отказавший диск, дождаться Rebuild')}
+ for(const d of r.disks){const n=`Диск ${d.slot}${d.model?' '+d.model:''}`;
+  if(d.st&&!OKD.test(d.st)){if(BUSY.test(d.st))A('warn',`${n}: ${d.st}`,'Идёт перестроение: дождаться завершения');else if(/predict/i.test(d.st))A('warn',`${n}: ${d.st}`,'Запланировать замену диска');else A('fail',`${n}: ${d.st}`,'Заменить диск на такой же модели и объёма')}
+  if(d.health&&!/^ok$/i.test(d.health))A('warn',`${n}: SMART Health ${d.health}`,'Запланировать замену диска');
+  if(d.pred>0)A('warn',`${n}: Predictive Failure ${d.pred}`,'Диск предсказывает отказ: запланировать замену');
+  if(d.smart)A('warn',`${n}: SMART-тревога`,'Запланировать замену диска');
+  if(d.smartw>0)A('warn',`${n}: SMART-предупреждений ${d.smartw}`,'Следить; при росте заменить');
+  if(d.media>0)A('warn',`${n}: ошибок носителя ${d.media}`,'Сравнить с прошлым месяцем; при росте заменить диск')}
+ for(const c of r.ctrl)if(c.st&&!/^(optimal|ok)/i.test(c.st))A('warn',`Контроллер ${c.name}: ${c.st}`,'Проверить контроллер и его журнал');
+ for(const b of r.bat)if(b.st&&!OKB.test(b.st))A('warn',`${b.name}: ${b.st}`,'Заменить батарею / CacheVault, проверить режим кэша Write Back');
+ for(const s of r.space)if(s.pct!=null&&s.pct<10)A('warn',`Том ${s.vol}: свободно ${s.pct}%`,'Освободить место или расширить том');
+ for(const d of r.disks){const n=`Диск ${d.slot}${d.model?' '+d.model:''}`;
+  if(d.wear>=80)A('warn',`${n}: износ SSD ${d.wear}%`,'Запланировать замену SSD');
+  if(d.realloc>0)A('warn',`${n}: переназначенных секторов ${d.realloc}`,'Сравнить с прошлым месяцем; при росте заменить диск');
+  if(d.pend>0)A('warn',`${n}: нестабильных секторов ${d.pend}`,'Запланировать замену диска')}
+ for(const x of r.extra){
+  if(x.src==='note')A('info',x.text,x.rec||'');
+  else if(x.src==='info')A('info',x.text,'Для полной картины установить утилиту вендора с официального сайта (storcli / ssacli / arcconf)');
+  else if(x.src==='RAID')A('warn',x.text,'Драйвер RAID сообщал об отказе или деградации: проверить текущее состояние массива средствами вендора или в BIOS контроллера');
+  else A('warn',x.text,x.src==='Журнал'?'Разобрать журнал: диски, кабели, бэкплейн':'Проверить вручную')}
+ if(r.kw.length)A('warn','В тексте найдено: '+r.kw.join(', '),'Проверить вывод вручную');
+ if(r.novendor&&!r.vols.length)A('warn','Утилита вендора не найдена, контроллер не опрошен','Установить CLI вендора с официального сайта и повторить');
+ const has=r.vols.length||r.disks.length;
+ return {v:I.some(i=>i.l==='fail')?'fail':I.some(i=>i.l==='warn')?'warn':has?'ok':'unk',I};
+}
+
+/* ---------- данные ---------- */
+const key=(m,id)=>m+'_'+id;
+const rec=(id,m=st.mon)=>st.recs[key(m,id)];
+const verd=(id,m)=>{const x=rec(id,m);return x?x.v:'none'};
+const prevMon=m=>{const [y,mm]=m.split('-').map(Number);const d=new Date(y,mm-2,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`};
+
+/* ---------- шапка ---------- */
+function head(){
+ const c={ok:0,warn:0,fail:0,unk:0,none:0};S.forEach(s=>c[verd(s.id)]++);
+ const done=S.length-c.none;
+ $('#kp').innerHTML=[['ok','исправно'],['warn','требуют внимания'],['fail','неисправно'],['none','не проверено']].map(([k,l])=>`<div style="--c:${CL[k]}"><b>${c[k]}</b><span>${l}</span></div>`).join('');
+ let a=0;const R=62,L=2*Math.PI*R;
+ const seg=['fail','warn','ok','unk','none'].map(k=>{const f=c[k]/S.length;const s=`<circle cx="85" cy="85" r="${R}" fill="none" stroke="${CL[k]}" stroke-width="22" stroke-dasharray="${f*L} ${L}" stroke-dashoffset="${-a*L}" transform="rotate(-90 85 85)"/>`;a+=f;return f?s:''}).join('');
+ $('#donut').innerHTML=seg+`<text x="85" y="82" text-anchor="middle" fill="var(--ink)" font-family="Red Hat Display, sans-serif" font-weight="800" font-size="34">${done}/${S.length}</text><text x="85" y="104" text-anchor="middle" fill="var(--mut)" font-family="Red Hat Text, sans-serif" font-size="13">проверено</text>`;
+ $('#strip').innerHTML=S.map(s=>`<i style="--c:${CL[verd(s.id)]}" title="${esc(s.n+' '+s.s)}"></i>`).join('');
+ $('#ttl').textContent='Проверка дисков: '+monName(st.mon);
+}
+
+/* ---------- вкладка проверки ---------- */
+function list(){
+ $('#list').innerHTML=S.map(s=>{const v=verd(s.id);return `<button class="sv${s.id===st.sel?' on':''}" data-id="${s.id}" style="--c:${CL[v]}"><i></i><span><b>${esc(s.n)}</b><small>${esc(s.s)} · ${esc(V[s.v].t)}</small></span><em>${LB[v]}</em></button>`}).join('');
+}
+const cmdRow=x=>x.c.includes('\n')?`<div class="cmd" style="grid-template-columns:minmax(0,1fr)"><div class="acts" style="margin:0;justify-content:space-between"><small class="mut">${esc(x.d||'')}</small><button class="sm" data-copy="${esc(x.c)}">Копировать блок</button></div><pre style="margin:0;font-size:12.5px;color:#cfe9ff;max-height:220px">${esc(x.c)}</pre></div>`:`<div class="cmd"><span><code>${esc(x.c)}</code>${x.d?`<small>${esc(x.d)}</small>`:''}</span><button class="sm" data-copy="${esc(x.c)}">Копировать</button></div>`;
+const FALLBACK=s=>{const v=V[s.v];return `<h3 style="margin-top:18px">Если утилиты вендора нет</h3>
+ ${v.esx?'':`<details${s.v==='unk'?' open':''}><summary>Средствами Windows: вставить блок в PowerShell от администратора</summary>${cmdRow({c:WINOS,d:'Только чтение. Контроллеры, диски, SMART, тома, журнал драйверов RAID и дисков за 30 дней'})}<p class="mut" style="font-size:14px;margin:6px 0">За аппаратным RAID Windows видит только логический диск, а не сами диски. Отказ или деградацию массива покажет журнал драйвера RAID (megasas, arcsas, HpCISSs2, SmartPqi, iaStor, MR_MONITOR).</p></details>`}
+ <details${v.esx?' open':''}><summary>Средствами ESXi: вставить блок в SSH-сессию хоста</summary>${cmdRow({c:ESXOS,d:'Только чтение. Адаптеры, устройства и их статус, SMART, место на datastore, ошибки дисков в vmkernel/vobd'})}<p class="mut" style="font-size:14px;margin:6px 0">SSH включается в Host Client: Host → Actions → Services → Enable SSH (после проверки выключить). Без VIB вендора за RAID-контроллером виден только логический диск; состояние массива также видно в Host Client → Monitor → Hardware → Storage, если стоит образ ESXi от производителя сервера.</p></details>`};
+function pane(){
+ const s=S.find(x=>x.id===st.sel),v=V[s.v],r=rec(s.id);
+ const raw=st.draft[s.id]??(r?r.raw:'');
+ $('#pane').innerHTML=`
+ <div class="ph"><div><h2 style="margin:0">${esc(s.n)}</h2><span class="mut">${esc(s.s)}</span></div><div><span class="tag">${esc(v.t)}</span>${s.url?`<span class="tag">Веб: ${esc(s.url)}</span>`:''}</div></div>
+ ${s.note?`<div class="alert">${esc(s.note)}</div>`:''}
+ <h3>1. Подключиться и открыть средство вендора</h3>
+ <ol class="steps"><li>Подключиться к серверу клиента (VPN → RDP${v.esx?', для ESXi — SSH или Host Client':''}).</li><li>Графическое средство: ${esc(v.gui)}.</li><li>Команды выполнять ${v.esx?'в SSH-сессии хоста':'в <b>cmd от имени администратора</b> из папки утилиты'}; ничего не изменять.</li></ol>
+ <h3>2. Команды</h3>
+ ${v.cmds.map(cmdRow).join('')}
+ ${v.all?`<details open><summary>Всё одной строкой — вывод сразу целиком</summary>${cmdRow({c:v.all,d:''})}</details>`:''}
+ ${v.alt.length?`<details><summary>Другие варианты</summary>${v.alt.map(cmdRow).join('')}</details>`:''}
+ ${v.esx?'':`<details${s.v==='unk'?' open':''}><summary>Универсальный скрипт (сам найдёт контроллер)</summary>${cmdRow(SCRIPT(s.n+' '+s.s))}</details>`}
+ ${FALLBACK(s)}
+ <h3 style="margin-top:18px">3. Результат команд</h3>
+ <label for="raw">Вставьте сюда весь вывод команд или содержимое отчёта скрипта</label>
+ <textarea id="raw" spellcheck="false" placeholder="Например: вывод storcli64 /call show …">${esc(raw)}</textarea>
+ <div class="row"><div><label for="note">Замечания проверяющего</label><input id="note" value="${esc(r?.note||'')}" placeholder="необязательно"></div>
+ <div><label for="ovr">Итог</label><select id="ovr"><option value="">Автоматически</option>${['ok','warn','fail'].map(k=>`<option value="${k}"${r?.ovr===k?' selected':''}>${LB[k]}</option>`).join('')}</select></div></div>
+ <div class="acts"><button class="pri" id="save">Сохранить проверку</button><button id="clr">Очистить</button><span class="mut" id="sv">${r?'Сохранено '+new Date(r.at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})+(r.who?' · '+esc(r.who):''):'Не сохранено'}</span></div>
+ <div id="res"></div>`;
+ result();
+}
+function evalRaw(raw,ovr){const p=parse(raw),j=judge(p);return {p,j,v:ovr||j.v}}
+function result(){
+ const raw=$('#raw').value,ovr=$('#ovr').value;
+ if(!raw.trim()){$('#res').innerHTML='<p class="mut" style="margin-top:16px">Заключение появится здесь, как только вы вставите вывод.</p>';return}
+ const {p,j,v}=evalRaw(raw,ovr);
+ $('#res').innerHTML=resHtml(p,j,v,st.sel);
+}
+function resHtml(p,j,v,sid){
+ const prev=st.recs[key(prevMon(st.mon),sid)];const pm={};if(prev)(prev.p.disks||[]).forEach(d=>pm[d.slot]=d.media);
+ const ico={ok:'✓',warn:'!',fail:'×',unk:'?'}[v];
+ const sub=v==='ok'?'Массивы и диски в норме, ошибок не найдено.':v==='unk'?'Данные не распознаны: вставьте полный вывод команд.':`Замечаний: ${j.I.filter(i=>i.l!=='info').length}.`;
+ return `<div class="verd" style="--c:${CL[v]}"><span class="dot">${ico}</span><span><b>${LB[v]}</b><br><span class="mut">${sub} Распознано: ${esc(p.fmt.join(', '))}.</span></span></div>
+ ${j.I.length?`<ul class="iss">${j.I.map(i=>`<li style="--c:${CL[i.l]}">${esc(i.t)}<small>${esc(i.rec)}</small></li>`).join('')}</ul>`:''}
+ ${v!=='unk'?`<h3 style="margin:16px 0 6px">Что проверено</h3><ul class="done">${chk(p).map(x=>`<li style="--c:${x.s==='none'||x.s==='info'?'var(--mut)':CL[x.s]}"><i>${CHI[x.s]}</i><span><b>${esc(x.k)}</b><small>${esc(x.d)}</small></span></li>`).join('')}</ul>`:''}
+ ${p.ctrl.length||p.bat.length?`<p><b>Контроллер:</b> ${p.ctrl.map(c=>esc(c.name)+(c.st?` — <span class="st" style="--c:${/^(optimal|ok)/i.test(c.st)?CL.ok:CL.warn}">${esc(c.st)}</span>`:'')).join('; ')||'—'}${p.bat.length?` · <b>Батарея/кэш:</b> ${p.bat.map(b=>`${esc(b.name)}: <span class="st" style="--c:${OKB.test(b.st)?CL.ok:CL.warn}">${esc(b.st)}</span>`).join(', ')}`:''}</p>`:''}
+ ${p.vols.length?`<h3 style="margin:14px 0 6px">Логические тома</h3><div class="scroll"><table class="stack"><thead><tr><th>Том</th><th>Уровень</th><th>Объём</th><th>Состояние</th></tr></thead><tbody>${p.vols.map(x=>`<tr><td>${esc(x.name||x.id)}</td><td>${esc(x.lvl)}</td><td>${esc(x.size)}</td><td class="st" style="--c:${OKV.test(x.st)?CL.ok:BUSY.test(x.st)?CL.warn:CL.fail}">${esc(x.st)}</td></tr>`).join('')}</tbody></table></div>`:''}
+ ${p.disks.length?`<h3 style="margin:14px 0 6px">Физические диски</h3><div class="scroll"><table class="stack"><thead><tr><th>Слот</th><th>Модель</th><th>Объём</th><th>Состояние</th><th>Media err.</th><th>Pred. fail</th><th>SMART</th><th>t°C</th></tr></thead><tbody>${p.disks.map(d=>{const bad=d.st&&!OKD.test(d.st);const dl=(d.media!=null&&pm[d.slot]!=null&&d.media>pm[d.slot])?` (+${d.media-pm[d.slot]})`:'';return `<tr><td>${esc(d.slot)}</td><td>${esc(d.model||'')}</td><td>${esc(d.size||'')}</td><td class="st" style="--c:${!d.st?CL.none:bad?(BUSY.test(d.st)?CL.warn:CL.fail):CL.ok}">${esc(d.st||'—')}</td><td>${d.media??'—'}${dl}</td><td>${d.pred??'—'}</td><td>${d.smart?'тревога':d.health?esc(d.health):'—'}</td><td>${esc(d.temp||'—')}</td></tr>`}).join('')}</tbody></table></div>`:''}
+ ${p.space.length?`<h3 style="margin:14px 0 6px">Свободное место</h3><div class="bars">${p.space.map(s=>`<div class="r"><span>${esc(s.vol)} ${esc(s.label)}</span><span class="tr"><i style="width:${100-s.pct}%;--c:${s.pct<10?CL.fail:s.pct<15?CL.warn:CL.ok}"></i></span><span>${s.pct}%</span></div>`).join('')}</div><p class="mut" style="font-size:14px">Полоса — занятое место; число — свободно.</p>`:''}
+ ${p.ev!=null?`<p><b>Журнал событий:</b> ${p.ev?esc(p.ev)+' ошибок и предупреждений дисков за 30 дней':'ошибок дисков нет'}</p>`:''}`;
+}
+async function save(){
+ const s=S.find(x=>x.id===st.sel),raw=$('#raw').value;
+ if(!raw.trim()){toast('Сначала вставьте вывод команд');return}
+ const ovr=$('#ovr').value,{p,j,v}=evalRaw(raw,ovr);
+ const k=key(st.mon,s.id);
+ const o={mon:st.mon,sid:s.id,client:s.n+' — '+s.s,raw:raw.slice(0,180000),note:$('#note').value,ovr,who:$('#who').value,at:new Date().toISOString(),v,auto:j.v,issues:j.I,p};
+ st.recs[k]=o;delete st.draft[s.id];keep();
+ if(st.db){try{await st.db.doc('checks/'+k).set(o);toast('Сохранено')}catch(e){toast('Сохранено только в этом браузере')}}else toast('Сохранено в этом браузере');
+ all();
+}
+async function clr(){
+ const k=key(st.mon,st.sel);delete st.draft[st.sel];
+ if(st.recs[k]){delete st.recs[k];keep();if(st.db)try{await st.db.doc('checks/'+k).delete()}catch(e){}}
+ all();
+}
+
+/* ---------- отчёт ---------- */
+function report(){
+ const rows=S.map(s=>({s,r:rec(s.id),v:verd(s.id)}));
+ const c={ok:0,warn:0,fail:0,unk:0,none:0};rows.forEach(x=>c[x.v]++);
+ const done=S.length-c.none;
+ const title=!done?`За ${monName(st.mon)} проверок пока нет`:c.fail?`${c.fail} ${c.fail===1?'сервер неисправен':'сервера неисправны'}, ${c.warn} требуют внимания`:c.warn?`${c.warn} из ${done} проверенных требуют внимания`:`Все ${done} проверенных серверов исправны`;
+ // диски по серверам
+ const dbars=rows.filter(x=>x.r).map(({s,r})=>{const d=r.p.disks||[];const g={ok:0,warn:0,fail:0};d.forEach(x=>{const bad=x.st&&!OKD.test(x.st);g[bad?(BUSY.test(x.st)||/predict/i.test(x.st)?'warn':'fail'):(x.media>0||x.pred>0||x.smart?'warn':'ok')]++});const n=d.length||1;return `<div class="r"><span>${esc(s.n)} <span class="mut">${esc(s.s)}</span></span><span class="tr">${['ok','warn','fail'].map(k=>g[k]?`<i style="width:${g[k]/n*100}%;--c:${CL[k]}"></i>`:'').join('')}</span><span>${d.length} дис.</span></div>`}).join('')||'<p class="mut">Нет сохранённых проверок.</p>';
+ // ошибки носителя
+ const me=[];rows.forEach(({s,r})=>{if(!r)return;const pr=st.recs[key(prevMon(st.mon),s.id)];const pm={};if(pr)(pr.p.disks||[]).forEach(d=>pm[d.slot]=d.media);(r.p.disks||[]).forEach(d=>{const m=(d.media||0)+(d.pred||0)*1;if(m>0||d.smart)me.push({s,d,m:d.media||0,pred:d.pred||0,dl:pm[d.slot]!=null&&d.media!=null?d.media-pm[d.slot]:null})})});
+ me.sort((a,b)=>b.m-a.m);const mx=Math.max(1,...me.map(x=>x.m));
+ const mbars=me.length?me.slice(0,12).map(x=>`<div class="r"><span>${esc(x.s.n)}: ${esc(x.d.slot)}</span><span class="tr"><i style="width:${Math.max(3,x.m/mx*100)}%;--c:${x.pred||x.d.smart?CL.fail:CL.warn}"></i></span><span>${x.m}${x.dl>0?` <b style="color:var(--fail)">+${x.dl}</b>`:''}</span></div>`).join(''):'<p class="mut">Ошибок носителя, Predictive Failure и SMART-тревог нет.</p>';
+ // история
+ const ms=[];let m=st.mon;for(let i=0;i<6;i++){ms.unshift(m);m=prevMon(m)}
+ const hist=ms.map(mm=>{const h={ok:0,warn:0,fail:0};S.forEach(s=>{const v=verd(s.id,mm);if(h[v]!=null)h[v]++});return `<div class="c"><div class="stk">${['ok','warn','fail'].map(k=>h[k]?`<i style="height:${h[k]/S.length*100}%;--c:${CL[k]}" title="${LB[k]}: ${h[k]}"></i>`:'').join('')}</div><small>${new Date(+mm.slice(0,4),+mm.slice(5)-1,1).toLocaleDateString('ru-RU',{month:'short'})}</small></div>`}).join('');
+ const iss=rows.filter(x=>x.r&&x.r.issues.length);
+ $('#rep').innerHTML=`
+ <div class="rh"><div><span class="mut">Отчёт за ${monName(st.mon)}</span><h2 style="font-size:clamp(26px,3.4vw,40px);margin:6px 0 0">${esc(title)}</h2></div>
+ <div class="acts" style="margin:0"><button class="pri" id="cprep">Копировать отчёт для Word</button></div></div>
+ <div class="row" style="margin-top:0"><div><label for="org">Исполнитель (организация) для актов</label><input id="org" value="${esc(st.org||'')}"></div></div>
+ <div class="grid2">
+  <div class="card"><h3>Диски по серверам</h3><div class="bars" style="margin-top:10px">${dbars}</div><div class="leg"><span><i style="--c:var(--ok)"></i>в норме</span><span><i style="--c:var(--warn)"></i>ошибки, SMART, перестроение</span><span><i style="--c:var(--fail)"></i>отказ</span></div></div>
+  <div class="card"><h3>Ошибки носителя и прогноз отказа</h3><div class="bars" style="margin-top:10px">${mbars}</div><p class="mut" style="font-size:14px;margin:8px 0 0">Красным — рост с прошлого месяца или Predictive Failure.</p></div>
+  <div class="card"><h3>Статусы за полгода</h3><div class="hist">${hist}</div><div class="leg">${['ok','warn','fail'].map(k=>`<span><i style="--c:${CL[k]}"></i>${LB[k]}</span>`).join('')}</div></div>
+  <div class="card"><h3>Что сделать</h3>${iss.length?`<ul class="iss">${iss.map(({s,r})=>r.issues.map(i=>`<li style="--c:${CL[i.l]}"><b>${esc(s.n)}</b>: ${esc(i.rec)}<small>${esc(i.t)}</small></li>`).join('')).join('')}</ul>`:'<p class="mut">Замечаний нет.</p>'}</div>
+ </div>
+ <div class="card" style="margin-top:20px"><h3>Сводка по серверам</h3><div class="scroll"><table class="stack"><thead><tr><th>Клиент / сервер</th><th>Контроллер</th><th>Тома</th><th>Диски</th><th>Заключение</th><th>Проверил</th><th>Акт</th></tr></thead><tbody>
+ ${rows.map(({s,r,v})=>`<tr><td><b>${esc(s.n)}</b><br><span class="mut">${esc(s.s)}</span></td><td>${esc(r?.p.ctrl[0]?.name||V[s.v].t)}</td><td>${r?r.p.vols.map(x=>esc(x.lvl)+' '+esc(x.st)).join('<br>')||'—':'—'}</td><td>${r?(r.p.disks||[]).length||'—':'—'}</td><td class="st" style="--c:${CL[v]}">${LB[v]}${r?.note?`<br><span class="mut" style="font-weight:400">${esc(r.note)}</span>`:''}</td><td>${r?esc(r.who||'—')+'<br><span class="mut">'+new Date(r.at).toLocaleDateString('ru-RU')+'</span>':'—'}</td><td>${r?`<button class="sm" data-act="${s.id}">Акт</button>`:''}</td></tr>`).join('')}
+ </tbody></table></div></div>`;
+}
+function repHtml(){
+ const td='border:1px solid #000;padding:3px 6px;font-size:10pt;vertical-align:top';
+ return `<h2 style="font-family:Calibri">Отчёт о проверке дисковой подсистемы серверов — ${esc(monName(st.mon))}</h2><table style="border-collapse:collapse;width:100%"><tr>${['Клиент / сервер','Контроллер','Тома','Дисков','Заключение','Замечания и рекомендации'].map(h=>`<th style="${td};background:#d9e2f3">${h}</th>`).join('')}</tr>${S.map(s=>{const r=rec(s.id),v=verd(s.id);return `<tr><td style="${td}">${esc(s.n+' — '+s.s)}</td><td style="${td}">${esc(r?.p.ctrl[0]?.name||V[s.v].t)}</td><td style="${td}">${r?r.p.vols.map(x=>esc(x.lvl+' '+x.st)).join('<br>'):''}</td><td style="${td}">${r?(r.p.disks||[]).length:''}</td><td style="${td};font-weight:bold">${LB[v]}</td><td style="${td}">${r?r.issues.map(i=>esc(i.t)+' — '+esc(i.rec)).join('<br>'):''}</td></tr>`}).join('')}</table>`;
+}
+function actHtml(s){
+ const r=rec(s.id),p=r.p,b='border:1px solid #000;padding:3px 5px;vertical-align:top',th=b+';background:#eee';
+ const box=k=>r.v===k?'☒':'☐';
+ const d=new Date(r.at);
+ return `<p style="text-align:center;margin:0"><b style="font-size:14pt">АКТ № ____</b><br><b>проверки состояния дисковой подсистемы (RAID) сервера</b></p>
+ <p style="text-align:right">${d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}</p>
+ <p>Заказчик: <b>${esc(s.n)}</b><br>Объект / сервер: ${esc(s.s)}${p.meta?.server?' ('+esc(p.meta.server)+')':''}<br>Исполнитель: ${esc(st.org||'______________________________')}<br>Период: плановая ежемесячная проверка за ${esc(monName(r.mon))}<br>Способ: удалённо, штатными средствами вендора RAID-контроллера (только чтение)</p>
+ <table style="border-collapse:collapse;width:100%"><tr><th style="${th}">Параметр</th><th style="${th}">Фактическое состояние</th></tr>
+ <tr><td style="${b}">RAID-контроллер</td><td style="${b}">${p.ctrl.map(c=>esc(c.name+(c.st?' — '+c.st:''))).join('; ')||esc(V[s.v].t)}</td></tr>
+ <tr><td style="${b}">Средство проверки</td><td style="${b}">${esc(p.fmt.join(', '))}</td></tr>
+ <tr><td style="${b}">Батарея / кэш</td><td style="${b}">${p.bat.map(x=>esc(x.name+': '+x.st)).join('; ')||'нет данных / не установлена'}</td></tr>
+ <tr><td style="${b}">Журнал событий (30 дн.)</td><td style="${b}">${p.ev==null?'не проверялся':p.ev?esc(p.ev)+' ошибок/предупреждений':'ошибок нет'}</td></tr>
+ <tr><td style="${b}">Свободное место</td><td style="${b}">${p.space.map(x=>esc(x.vol+' '+x.pct+'%')).join(', ')||'—'}</td></tr></table>
+ <p style="margin:8px 0 3px"><b>Логические тома</b></p><table style="border-collapse:collapse;width:100%"><tr>${['Том','RAID','Объём','Состояние'].map(h=>`<th style="${th}">${h}</th>`).join('')}</tr>${p.vols.map(x=>`<tr><td style="${b}">${esc(x.name||x.id)}</td><td style="${b}">${esc(x.lvl)}</td><td style="${b}">${esc(x.size)}</td><td style="${b}">${esc(x.st)}</td></tr>`).join('')||`<tr><td style="${b}" colspan="4">нет данных</td></tr>`}</table>
+ <p style="margin:8px 0 3px"><b>Физические диски</b></p><table style="border-collapse:collapse;width:100%"><tr>${['Слот','Модель','Объём','Состояние','Media err.','Pred. fail','SMART'].map(h=>`<th style="${th}">${h}</th>`).join('')}</tr>${(p.disks||[]).map(x=>`<tr><td style="${b}">${esc(x.slot)}</td><td style="${b}">${esc(x.model||'')}</td><td style="${b}">${esc(x.size||'')}</td><td style="${b}">${esc(x.st||'')}</td><td style="${b}">${x.media??'—'}</td><td style="${b}">${x.pred??'—'}</td><td style="${b}">${x.smart?'тревога':esc(x.health||'—')}</td></tr>`).join('')||`<tr><td style="${b}" colspan="7">нет данных</td></tr>`}</table>
+ <p style="margin:8px 0 3px"><b>Что проверено</b></p><table style="border-collapse:collapse;width:100%"><tr>${['№','Пункт проверки','Результат','Оценка'].map(h=>`<th style="${th}">${h}</th>`).join('')}</tr>${chk(p).map((x,n)=>`<tr><td style="${b}">${n+1}</td><td style="${b}">${esc(x.k)}</td><td style="${b}">${esc(x.d)}</td><td style="${b}">${CHT[x.s]}</td></tr>`).join('')}</table>
+ <p style="margin:8px 0 3px"><b>Заключение</b></p>
+ <p style="margin:0">${box('ok')} ИСПРАВНО — дисковая подсистема в норме, замечаний нет.<br>${box('warn')} ТРЕБУЕТ ВНИМАНИЯ — выявлены замечания, указанные ниже.<br>${box('fail')} НЕИСПРАВНО — требуется срочное вмешательство.</p>
+ <p>Замечания и рекомендации:<br>${r.issues.length?r.issues.map((i,n)=>`${n+1}. ${esc(i.t)}. ${esc(i.rec)}.`).join('<br>'):'Нет.'}${r.note?'<br>'+esc(r.note):''}</p>
+ <table style="width:100%;margin-top:18px"><tr><td style="width:50%;vertical-align:top"><b>Исполнитель</b><br><br>____________ / ${esc(r.who||'________________')}<br><span style="font-size:9pt">подпись</span><br>«____» ___________ 20___ г.</td><td style="vertical-align:top"><b>Представитель Заказчика</b><br><br>____________ / ________________<br><span style="font-size:9pt">подпись</span><br>«____» ___________ 20___ г.<br>М.П.</td></tr></table>`;
+}
+function plain(el){return el.innerText}
+async function copyHtml(html){
+ const tmp=document.createElement('div');tmp.innerHTML=html;
+ try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([tmp.innerText],{type:'text/plain'})})]);toast('Скопировано: вставьте в Word')}
+ catch(e){try{await navigator.clipboard.writeText(tmp.innerText);toast('Скопирован текст')}catch(e2){toast('Буфер обмена недоступен')}}
+}
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('Скопировано')}catch(e){toast('Буфер обмена недоступен')}}
+let tt;function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2200)}
+
+/* ---------- маршрутизация и события ---------- */
+function view(){const h=(location.hash||'#check').slice(1);const v=['check','report','guide'].includes(h)?h:'check';['check','report','guide'].forEach(k=>{$('#v-'+k).hidden=k!==v;$('#t-'+k).classList.toggle('on',k===v)});if(v==='report')report()}
+function all(){head();list();pane();if(!$('#v-report').hidden)report()}
+let deb;
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.id){if($('#raw')){const r0=rec(st.sel),val=$('#raw').value;if(val!==(r0?r0.raw:''))st.draft[st.sel]=val;else delete st.draft[st.sel]}st.sel=b.dataset.id;list();pane();if(innerWidth<860)$('#pane').scrollIntoView({behavior:'smooth'});return}
+ if(b.dataset.copy!=null){copyText(b.dataset.copy);return}
+ if(b.dataset.act){const s=S.find(x=>x.id===b.dataset.act);$('#dlt').textContent='Акт: '+s.n+' — '+s.s;$('#dpp').innerHTML=actHtml(s);$('#dcp').dataset.sid=s.id;$('#dlg').showModal();return}
+ if(b.id==='save')save();else if(b.id==='clr')clr();else if(b.id==='cprep')copyHtml(repHtml());
+ else if(b.id==='dcp')copyHtml(actHtml(S.find(x=>x.id===b.dataset.sid)));else if(b.id==='dcl')$('#dlg').close();
+ else if(b.id==='cpps')copyText($('#ps1').textContent.trim());
+});
+document.addEventListener('input',e=>{
+ if(e.target.id==='raw'){st.draft[st.sel]=e.target.value;clearTimeout(deb);deb=setTimeout(result,250)}
+ else if(e.target.id==='ovr')result();
+ else if(e.target.id==='who')keep();
+ else if(e.target.id==='org'){st.org=e.target.value;keep()}
+});
+$('#mon').value=st.mon;
+$('#mon').addEventListener('change',e=>{if(!e.target.value)return;st.mon=e.target.value;st.draft={};all()});
+addEventListener('hashchange',view);
+const ps=$('#ps1').textContent.trim();$('#psv').textContent=ps;$('#pslen').textContent=ps.split('\n').length+' строк';
+window.claude?.hot?.snapshot?.(()=>({mon:st.mon,sel:st.sel,draft:st.draft}));
+const start=d=>{if(d&&d.mon){st.mon=d.mon;st.sel=d.sel||st.sel;st.draft=d.draft||{};$('#mon').value=st.mon}all();view()};
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+
+/* ---------- общее хранилище ---------- */
+(async()=>{
+ const to=setTimeout(()=>{if(!st.db)$('#dbst').textContent='Хранилище: только этот браузер'},10000);
+ try{
+  const db=await window.claude?.use?.('db');
+  if(!db){clearTimeout(to);$('#dbst').textContent='Хранилище: только этот браузер';return}
+  st.db=db;
+  db.collection('checks').onSnapshot(snap=>{clearTimeout(to);if(snap.metadata?.fromCache&&!snap.docs.length)return;snap.docs.forEach(d=>{const nd=d.data(),od=st.recs[d.id];if(od&&nd&&st.draft[nd.sid]===od.raw)delete st.draft[nd.sid];st.recs[d.id]=nd});keep();$('#dbst').textContent='Хранилище: общее, сохраняется';all()},err=>{clearTimeout(to);$('#dbst').textContent='Хранилище: только этот браузер'});
+ }catch(e){clearTimeout(to);$('#dbst').textContent='Хранилище: только этот браузер'}
+})();
+}
+</script>
+</body></html>
