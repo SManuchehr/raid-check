@@ -517,7 +517,7 @@ $file = Join-Path $OutDir ("{0}_{1}_{2}.txt" -f $safe, $env:COMPUTERNAME, $now.T
 {
 const S=[
  {id:'klinika',n:'Клиника семейная',s:'Лобня, Текстильная 16',v:'hp'},
- {id:'rk-1c',n:'Рейлкарго',s:'SRV 1C',v:'avago',os:'Windows Server 2025 Datacenter, физический сервер'},
+ {id:'rk-1c',n:'Рейлкарго',s:'SRV 1C',v:'avago',hw:'Broadcom (AVAGO) MegaRAID SAS 9361-8i, чип SAS3108',os:'Windows Server 2025 Datacenter, физический сервер'},
  {id:'rk-srv',n:'Рейлкарго',s:'SRV',v:'lsi'},
  {id:'vnnis',n:'ВННИС',s:'HyperV',v:'hp'},
  {id:'arbat',n:'Арбат',s:'Asystem',v:'adaptec'},
@@ -808,7 +808,7 @@ function pane(){
  const s=S.find(x=>x.id===st.sel),v=V[s.v],r=rec(s.id);
  const raw=st.draft[s.id]??(r?r.raw:'');
  $('#pane').innerHTML=`
- <div class="ph"><div><h2 style="margin:0">${esc(s.n)}</h2><span class="mut">${esc(s.s)}</span></div><div><span class="tag">${esc(v.t)}</span>${s.os?`<span class="tag">ОС: ${esc(s.os)}</span>`:''}${s.url?`<span class="tag">Веб: ${esc(s.url)}</span>`:''}</div></div>
+ <div class="ph"><div><h2 style="margin:0">${esc(s.n)}</h2><span class="mut">${esc(s.s)}</span></div><div><span class="tag">${esc(v.t)}</span>${s.hw?`<span class="tag">Модель: ${esc(s.hw)}</span>`:''}${s.os?`<span class="tag">ОС: ${esc(s.os)}</span>`:''}${s.url?`<span class="tag">Веб: ${esc(s.url)}</span>`:''}</div></div>
  ${s.note?`<div class="alert">${esc(s.note)}</div>`:''}
  <h3>1. Подключиться и открыть средство вендора</h3>
  <ol class="steps"><li>Подключиться к серверу клиента (VPN → RDP${v.esx?', для ESXi — SSH или Host Client':''}).</li><li>Графическое средство: ${esc(v.gui)}.</li><li>Команды выполнять ${v.esx?'в SSH-сессии хоста':'в <b>cmd от имени администратора</b> из папки утилиты'}; ничего не изменять.</li></ol>
@@ -903,7 +903,7 @@ function actHtml(s){
  const d=new Date(r.at);
  return `<p style="text-align:center;margin:0"><b style="font-size:14pt">АКТ № ____</b><br><b>проверки состояния дисковой подсистемы (RAID) сервера</b></p>
  <p style="text-align:right">${d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}</p>
- <p>Заказчик: <b>${esc(s.n)}</b><br>Объект / сервер: ${esc(s.s)}${p.meta?.server?' ('+esc(p.meta.server)+')':''}${s.os?'<br>ОС: '+esc(s.os):''}<br>Исполнитель: ${esc(st.org||'______________________________')}<br>Период: плановая ежемесячная проверка за ${esc(monName(r.mon))}<br>Способ: удалённо, штатными средствами вендора RAID-контроллера (только чтение)</p>
+ <p>Заказчик: <b>${esc(s.n)}</b><br>Объект / сервер: ${esc(s.s)}${p.meta?.server?' ('+esc(p.meta.server)+')':''}${s.hw?'<br>RAID-контроллер: '+esc(s.hw):''}${s.os?'<br>ОС: '+esc(s.os):''}<br>Исполнитель: ${esc(st.org||'______________________________')}<br>Период: плановая ежемесячная проверка за ${esc(monName(r.mon))}<br>Способ: удалённо, штатными средствами вендора RAID-контроллера (только чтение)</p>
  <table style="border-collapse:collapse;width:100%"><tr><th style="${th}">Параметр</th><th style="${th}">Фактическое состояние</th></tr>
  <tr><td style="${b}">RAID-контроллер</td><td style="${b}">${p.ctrl.map(c=>esc(c.name+(c.st?' — '+c.st:''))).join('; ')||esc(V[s.v].t)}</td></tr>
  <tr><td style="${b}">Средство проверки</td><td style="${b}">${esc(p.fmt.join(', '))}</td></tr>
