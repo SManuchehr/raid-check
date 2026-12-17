@@ -532,7 +532,7 @@ css.textContent=`#gate[hidden]{display:none!important}#gate{position:fixed;inset
 #gate button{width:100%;margin:6px 0}#gate input{margin:4px 0 8px}
 #gate .or{display:flex;align-items:center;gap:10px;color:#a3aedb;font-size:14px;margin:14px 0 8px}#gate .or:before,#gate .or:after{content:"";flex:1;border-top:1px solid #263572}
 #gate .err{color:#ffb4a6;min-height:1.4em;font-size:15px}#gate .lnk{background:none;border:0;color:#4fc1c6;min-height:32px;padding:0;width:auto;font-weight:500;text-decoration:underline}
-.uchip{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.uchip b{font-weight:700}
+.uchip{display:flex;gap:10px;align-items:center;margin-left:auto;flex:none;padding:6px 0;white-space:nowrap}.uchip .tag{font-size:13px;padding:3px 10px}.uchip button.sm{min-height:34px;padding:4px 14px}@media(max-width:700px){.uchip .mut{display:none}}.uchip b{font-weight:700}
 #v-acc table input,#v-acc table select{padding:6px 8px}`;
 document.head.appendChild(css);
 const gate=document.createElement('div');gate.id='gate';
@@ -618,7 +618,7 @@ showGate('<p>Загрузка…<\/p>');
  function userBar(role){
   const c=document.createElement('div');c.className='uchip';
   c.innerHTML=`<span class="tag">${esc(ROLES[role])}<\/span><span class="mut">${esc(window.FBX.email)}<\/span><button class="sm" id="g-out">Выйти<\/button>`;
-  q('.ctl').appendChild(c);bindOut();
+  q('nav .in').appendChild(c);bindOut();
  }
  async function importFile(file,say){
   if(!file)return;let d;try{d=JSON.parse(await file.text())}catch(e){say('Файл не читается как JSON');return}
@@ -632,7 +632,7 @@ showGate('<p>Загрузка…<\/p>');
   }catch(e){say('Ошибка записи: '+(e.code||e.message))}
  }
  function adminTab(){
-  const a=document.createElement('a');a.href='#acc';a.id='t-acc';a.textContent='Доступ';q('nav .in').appendChild(a);
+  const a=document.createElement('a');a.href='#acc';a.id='t-acc';a.textContent='Доступ';q('nav .in').insertBefore(a,q('nav .uchip'));
   const sec=document.createElement('section');sec.className='band';sec.id='v-acc';sec.hidden=true;
   sec.innerHTML=`<div class="in"><h2>Доступ к системе<\/h2>
   <p class="mut">Войти может только тот, чья почта есть в списке. Роли: <b>Наблюдатель<\/b> только смотрит; <b>Инженер<\/b> вносит и перезаписывает проверки (подпись ставится из его учётной записи), удалять не может; <b>Администратор<\/b> ещё и удаляет проверки, управляет доступом и списком серверов. Каждое сохранение и удаление пишется в журнал, изменить журнал нельзя.<\/p>
