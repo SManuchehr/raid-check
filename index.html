@@ -176,7 +176,7 @@ dialog::backdrop{background:#000a}
       <div><b>Windows</b> (PowerShell от администратора)
         <ul><li>контроллеры: <code>Win32_SCSIController</code>;</li><li>диски, здоровье, температура, неисправленные ошибки чтения, износ SSD: <code>Get-PhysicalDisk</code> + <code>Get-StorageReliabilityCounter</code>;</li><li>прогноз отказа SMART: <code>MSStorageDriver_FailurePredictStatus</code>;</li><li>Storage Spaces, тома и свободное место;</li><li>журнал System/Application за 30 дней: драйверы RAID (megasas, arcsas, HpCISSs2, SmartPqi, iaStor, MR_MONITOR), disk 7/11/51/153/154, StorPort 129, NTFS 55/98.</li></ul></div>
       <div><b>VMware ESXi</b> (SSH на хост)
-        <ul><li>адаптеры и их драйверы: <code>esxcfg-scsidevs -a</code>;</li><li>устройства и статус: <code>esxcli storage core device list</code>;</li><li>SMART: <code>esxcli storage core device smart get -d</code>;</li><li>место на datastore: <code>esxcli storage filesystem list</code>;</li><li>ошибки в <code>/var/log/vmkernel.log</code> и <code>vobd.log</code>.</li></ul></div>
+        <ul><li>адаптеры и их драйверы: <code>esxcfg-scsidevs -a</code>;</li><li><b>серверы HPE (Smart Array):</b> <code>/opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail</code> — массивы, кэш, батарея и каждый диск за контроллером; в PATH утилиты нет, нужен полный путь. Если «not found» — смотреть iLO → Storage → Physical View;</li><li>устройства и статус: <code>esxcli storage core device list</code>;</li><li>SMART: <code>esxcli storage core device smart get -d</code>;</li><li>место на datastore: <code>esxcli storage filesystem list</code>;</li><li>ошибки в <code>/var/log/vmkernel.log</code> и <code>vobd.log</code>.</li></ul></div>
     </div>
     <div class="alert"><b>Ограничение.</b> За аппаратным RAID-контроллером ОС видит только логический диск: «Healthy» в Windows или «on» в ESXi не гарантирует, что все диски массива целы. Без утилиты вендора о деградации говорит журнал драйвера RAID. Такая проверка помечается в заключении, а в рекомендациях — установить утилиту вендора (только с официального сайта, по согласованию с клиентом).</div>
   </div>
@@ -547,6 +547,7 @@ $ev | group ProviderName,Id | % { $m = "$($_.Group[0].Message)" -replace '\s+','
 "=== END ==="`;
 const ESXOS=String.raw`echo "=== ESXI DISK CHECK $(hostname) $(date '+%d.%m.%Y %H:%M') ==="
 esxcfg-scsidevs -a
+[ -x /opt/smartstorageadmin/ssacli/bin/ssacli ] && /opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail || echo "ssacli not installed"
 esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.|Display Name:|   Size:|   Status:|Is SSD:|Is Local:'
 for d in $(esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.'); do echo "== $d"; esxcli storage core device smart get -d $d 2>&1; done
 echo "=== FILESYSTEMS ==="; esxcli storage filesystem list
