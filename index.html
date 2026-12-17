@@ -518,7 +518,7 @@ $file = Join-Path $OutDir ("{0}_{1}_{2}.txt" -f $safe, $env:COMPUTERNAME, $now.T
 <script>// Вход и роли через Firebase (только веб-версия). Права проверяет сервер Firebase по firestore.rules,
 // этот код лишь показывает и прячет кнопки.
 (function(){
-const CFG=null;
+const CFG={"apiKey":"AIzaSyBLI0aJ8iDmb--tZlvv6DXBK4Bpn0KQbBc","authDomain":"check-raid-and-disk-platform.firebaseapp.com","projectId":"check-raid-and-disk-platform","storageBucket":"check-raid-and-disk-platform.firebasestorage.app","messagingSenderId":"442152332220","appId":"1:442152332220:web:71c205a7d962dcefb699b9","providers":["google","password"]};
 // копии проверок, оставшиеся в браузере от старой открытой версии, стираются сразу
 try{localStorage.removeItem('raidchk.v1');localStorage.removeItem('raidchk.v1_seeded')}catch(e){}
 const SDK='https://www.gstatic.com/firebasejs/10.12.2/';
