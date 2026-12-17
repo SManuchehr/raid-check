@@ -176,7 +176,7 @@ dialog::backdrop{background:#000a}
       <div><b>Windows</b> (PowerShell от администратора)
         <ul><li>контроллеры: <code>Win32_SCSIController</code>;</li><li>диски, здоровье, температура, неисправленные ошибки чтения, износ SSD: <code>Get-PhysicalDisk</code> + <code>Get-StorageReliabilityCounter</code>;</li><li>прогноз отказа SMART: <code>MSStorageDriver_FailurePredictStatus</code>;</li><li>Storage Spaces, тома и свободное место;</li><li>журнал System/Application за 30 дней: драйверы RAID (megasas, arcsas, HpCISSs2, SmartPqi, iaStor, MR_MONITOR), disk 7/11/51/153/154, StorPort 129, NTFS 55/98.</li></ul></div>
       <div><b>VMware ESXi</b> (SSH на хост)
-        <ul><li>адаптеры и их драйверы: <code>esxcfg-scsidevs -a</code>;</li><li><b>серверы HPE (Smart Array):</b> <code>/opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail</code> — массивы, кэш, батарея и каждый диск за контроллером; в PATH утилиты нет, нужен полный путь. Если «not found» — смотреть iLO → Storage → Physical View;</li><li>устройства и статус: <code>esxcli storage core device list</code>;</li><li>SMART: <code>esxcli storage core device smart get -d</code>;</li><li>место на datastore: <code>esxcli storage filesystem list</code>;</li><li>ошибки в <code>/var/log/vmkernel.log</code> и <code>vobd.log</code>.</li></ul></div>
+        <ul><li>адаптеры и их драйверы: <code>esxcfg-scsidevs -a</code>;</li><li><b>контроллеры Adaptec (драйвер aacraid):</b> <code>/opt/pmc/arcconf getconfig 1 AL</code> (в старых пакетах — <code>/opt/adaptec/arcconf/arcconf</code>) — массивы, диски, батарея; утилита ставится пакетом arcconf для ESXi с сайта Microchip. IPMI Supermicro состояние дисков за Adaptec не показывает;</li><li><b>серверы HPE (Smart Array):</b> <code>/opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail</code> — массивы, кэш, батарея и каждый диск за контроллером; в PATH утилиты нет, нужен полный путь. Если «not found» — смотреть iLO → Storage → Physical View;</li><li>устройства и статус: <code>esxcli storage core device list</code>;</li><li>SMART: <code>esxcli storage core device smart get -d</code>;</li><li>место на datastore: <code>esxcli storage filesystem list</code>;</li><li>ошибки в <code>/var/log/vmkernel.log</code> и <code>vobd.log</code>.</li></ul></div>
     </div>
     <div class="alert"><b>Ограничение.</b> За аппаратным RAID-контроллером ОС видит только логический диск: «Healthy» в Windows или «on» в ESXi не гарантирует, что все диски массива целы. Без утилиты вендора о деградации говорит журнал драйвера RAID. Такая проверка помечается в заключении, а в рекомендациях — установить утилиту вендора (только с официального сайта, по согласованию с клиентом).</div>
   </div>
@@ -529,7 +529,7 @@ const S=[
  {id:'albion-dl360',n:'Альбион',s:'сервер 3, DL360 Gen9',v:'hp',hw:'HPE Smart Array P440ar, прошивка 7.00, кэш 2 ГБ; сервер HPE ProLiant DL360 Gen9, iLO 4',os:'VMware ESXi на физическом сервере: проверять через iLO или ssacli на хосте по SSH (/opt/smartstorageadmin/ssacli/bin/ssacli)'},
  {id:'albion-dl320',n:'Альбион',s:'сервер 4, DL320e Gen8 v2',v:'hp',hw:'сервер HP ProLiant DL320e Gen8 v2, iLO 4; контроллер уточнить: обычно встроенный Dynamic Smart Array B120i (программный RAID на чипсете) или отдельный Smart Array P222/P420'},
  {id:'albion-dl160',n:'Альбион',s:'сервер 5, DL160 G6',v:'hp',hw:'сервер HP ProLiant DL160 G6 (DL160R06), выпуск ~2009–2011, модуль управления Lights-Out 100i (раздела Storage, как в iLO 4, нет); контроллер уточнить: обычно встроенный Smart Array B110i (программный RAID) или плата Smart Array P410'},
- {id:'fasad',n:'Фасад',s:'сервер',v:'unk',note:'Скоро замена сервера: сравнивайте с прошлым месяцем, фиксируйте всё в акте.'},
+ {id:'fasad',n:'Фасад',s:'сервер esxi01, Supermicro',v:'adaptec',hw:'сервер Supermicro, контроллер Adaptec (драйвер aacraid на ESXi), два массива: SSD 447 ГБ и RAID5_HDD 1,8 ТБ',os:'VMware ESXi на физическом сервере: состояние дисков только через arcconf на хосте по SSH (/opt/pmc/arcconf), IPMI Supermicro его не показывает',note:'Скоро замена сервера: сравнивайте с прошлым месяцем, фиксируйте всё в акте.'},
  {id:'klassika',n:'Классика',s:'сервер',v:'unk'},
  {id:'sovtech',n:'Современные технологии',s:'офис',v:'unk'},
  {id:'siesta',n:'Сиеста',s:'офис, esxi2',v:'esxi'},
@@ -550,6 +550,7 @@ $ev | group ProviderName,Id | % { $m = "$($_.Group[0].Message)" -replace '\s+','
 const ESXOS=String.raw`echo "=== ESXI DISK CHECK $(hostname) $(date '+%d.%m.%Y %H:%M') ==="
 esxcfg-scsidevs -a
 [ -x /opt/smartstorageadmin/ssacli/bin/ssacli ] && /opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail || echo "ssacli not installed"
+A=$(ls /opt/pmc/arcconf /opt/adaptec/arcconf/arcconf 2>/dev/null | head -n 1); [ -n "$A" ] && $A getconfig 1 AL || echo "arcconf not installed"
 esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.|Display Name:|   Size:|   Status:|Is SSD:|Is Local:'
 for d in $(esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.'); do echo "== $d"; esxcli storage core device smart get -d $d 2>&1; done
 echo "=== FILESYSTEMS ==="; esxcli storage filesystem list
@@ -676,7 +677,9 @@ function parse(t){
   for(const m of t.matchAll(/^(\/vmfs\/volumes\/\S+)\s+(\S+)\s+\S+\s+(?:true|false)\s+(VMFS-\d|vfat|VFFS|vsan|NFS\S*)\s+(\d+)\s+(\d+)\s*$/gm)){const sz=+m[4],fr=+m[5];if(sz>0&&/VMFS/.test(m[3]))r.space.push({vol:m[2],label:m[3],size:Math.round(sz/2**30),free:Math.round(fr/2**30),pct:Math.round(fr/sz*1000)/10})}
   const lg=(t.split(/^=== LOG ===/m)[1]||'').split(/^=== END ===/m)[0].split('\n').map(s=>s.trim()).filter(Boolean);
   if(/ESXI DISK CHECK/.test(t)&&!r.fmt.some(f=>/ssacli|storcli|MegaCli|arcconf|Intel RST/.test(f))&&r.ctrl.some(c=>/lsi_mr3|megaraid|lsi_msgpt|smartpqi|aacraid|hpsa|nhpsa|perc|ciss/i.test(c.name)))r.extra.push({src:'info',text:'Проверка без утилиты вендора: ESXi видит только логические диски RAID, состояние отдельных дисков за контроллером видно лишь по журналу'});
-  if(/=== LOG ===/.test(t)){
+  const lgErr=lg.find(s=>/^(-?sh|tail|grep|zcat|busybox)\S*:/.test(s));
+  if(/=== LOG ===/.test(t)&&lgErr&&!lg.some(s=>/^\d{4}-\d\d-\d\dT/.test(s)))r.extra.push({src:'info',text:'Команда чтения журнала ESXi не выполнилась ('+lgErr.slice(0,80)+'): журнал за 30 дней не проверен',rec:'Повторить команду блока LOG отдельной строкой'});
+  else if(/=== LOG ===/.test(t)){
    const hd=t.match(/ESXI DISK CHECK \S+ (\d\d)\.(\d\d)\.(\d{4})/),now=hd?Date.UTC(+hd[3],hd[2]-1,+hd[1]):Date.now();
    const recent=lg.filter(s=>{const m=s.match(/^(\d{4}-\d\d-\d\d)T/);return !m||now-Date.parse(m[1])<=30*864e5});
    const DISK=/naa\.|t10\.|eui\.|mpx\.|vmhba|scsi|medium error|permanent device loss|lost access|\bAPD\b|\bPDL\b|H:0x|sense data|degraded|vmfs|datastore|\blun\b|smartpqi|lsi_mr3|nhpsa|aacraid|megaraid/i,NOTD=/hpilo|VmAnon|uplink|vmnic|netCorrelator|Failed to send event/i;
