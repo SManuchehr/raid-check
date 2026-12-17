@@ -519,6 +519,8 @@ $file = Join-Path $OutDir ("{0}_{1}_{2}.txt" -f $safe, $env:COMPUTERNAME, $now.T
 // этот код лишь показывает и прячет кнопки.
 (function(){
 const CFG=null;
+// копии проверок, оставшиеся в браузере от старой открытой версии, стираются сразу
+try{localStorage.removeItem('raidchk.v1');localStorage.removeItem('raidchk.v1_seeded')}catch(e){}
 const SDK='https://www.gstatic.com/firebasejs/10.12.2/';
 const ROLES={admin:'Администратор',engineer:'Инженер',viewer:'Наблюдатель'};
 const q=s=>document.querySelector(s);
