@@ -531,7 +531,7 @@ const S=[
  {id:'albion-dl320',n:'Альбион',s:'сервер 4, DL320e Gen8 v2',v:'hp',hw:'сервер HP ProLiant DL320e Gen8 v2, iLO 4; контроллер уточнить: обычно встроенный Dynamic Smart Array B120i (программный RAID на чипсете) или отдельный Smart Array P222/P420'},
  {id:'albion-dl160',n:'Альбион',s:'сервер 5, DL160 G6',v:'hp',hw:'сервер HP ProLiant DL160 G6 (DL160R06), выпуск ~2009–2011, модуль управления Lights-Out 100i (раздела Storage, как в iLO 4, нет); контроллер уточнить: обычно встроенный Smart Array B110i (программный RAID) или плата Smart Array P410'},
  {id:'fasad',n:'Фасад',s:'сервер esxi01, Supermicro',v:'adaptec',hw:'сервер Supermicro, контроллер Adaptec (драйвер aacraid на ESXi), два массива: SSD 447 ГБ и RAID5_HDD 1,8 ТБ',os:'VMware ESXi 6.0 Update 2 (сборка 3620759, поддержка VMware закончилась в 2020) на физическом сервере: состояние дисков только через arcconf на хосте по SSH (/opt/pmc/arcconf), IPMI Supermicro его не показывает',note:'Скоро замена сервера: сравнивайте с прошлым месяцем, фиксируйте всё в акте.'},
- {id:'sovtech',n:'Современные технологии',s:'сервер 1, esxi-mt',v:'unk',hw:'не фирменный сервер: материнская плата ASUS Z10PA-U8 (Intel C612), Xeon E5-1650 v3, 128 ГБ; RAID-контроллер уточнить командой esxcfg-scsidevs -a (встроенный Intel RSTe ESXi как RAID не видит, возможна отдельная плата LSI/Adaptec)',os:'VMware ESXi 6.5 Update 3 (сборка 14320405, образ DellEMC), режим Evaluation: лицензия истекает примерно 08.01.2027',note:'По экрану хоста 17.12.2026: лицензия ESXi — пробная, истекает через 22 дня (после этого выключенные ВМ не включатся); SSH включён на хосте с внешним адресом — после проверки выключить; предупреждение CVE-2018-3646 (L1TF).'},
+ {id:'sovtech',n:'Современные технологии',s:'сервер 1, esxi-mt',v:'lsi',hw:'не фирменный сервер ASUS Z10PA-U8, Xeon E5-1650 v3, 128 ГБ; RAID-контроллер LSI MegaRAID SAS GEN2 (драйвер megaraid_sas), два массива: 476 ГБ и 2,8 ТБ (datastore hdd)',os:'VMware ESXi 6.5 Update 3 (сборка 14320405, образ DellEMC), режим Evaluation: лицензия истекает примерно 08.01.2027',note:'По экрану хоста 17.12.2026: лицензия ESXi — пробная, истекает через 22 дня (после этого выключенные ВМ не включатся); SSH включён на хосте с внешним адресом — после проверки выключить; предупреждение CVE-2018-3646 (L1TF).'},
  {id:'siesta',n:'Сиеста',s:'офис, esxi2',v:'esxi'},
  {id:'anoprik',n:'Аноприк',s:'плата MSI',v:'adaptec'},
  {id:'taletti',n:'Талетти',s:'плата MSI',v:'adaptec',url:'https://5.9.8.104/'}
@@ -547,14 +547,15 @@ try { $ev += @(Get-WinEvent -FilterHashtable @{LogName='Application';ProviderNam
 $ev | group ProviderName,Id | % { $m = "$($_.Group[0].Message)" -replace '\s+',' '; "EV|$($_.Name)|$($_.Count)|$($_.Group[0].TimeCreated.ToString('dd.MM.yyyy'))|$($m.Substring(0,[Math]::Min(140,$m.Length)))" }
 "EVTOTAL|$($ev.Count)"
 "=== END ==="`;
-const ESXOS=String.raw`echo "=== ESXI DISK CHECK $(hostname) $(date '+%d.%m.%Y %H:%M') ==="
-esxcfg-scsidevs -a
-[ -x /opt/smartstorageadmin/ssacli/bin/ssacli ] && /opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail || echo "ssacli not installed"
-A=$(ls /opt/pmc/arcconf /opt/adaptec/arcconf/arcconf 2>/dev/null | head -n 1); [ -n "$A" ] && $A getconfig 1 AL || echo "arcconf not installed"
-esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.|Display Name:|   Size:|   Status:|Is SSD:|Is Local:'
-for d in $(esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.'); do echo "== $d"; esxcli storage core device smart get -d $d 2>&1; done
-echo "=== FILESYSTEMS ==="; esxcli storage filesystem list
-echo "=== LOG ==="; grep -ihE 'degraded|failed|offline|medium error|permanent device loss|lost access' /var/log/vmkernel.log /var/log/vobd.log 2>/dev/null | tail -n 40
+const ESXOS=String.raw`echo "=== ESXI DISK CHECK $(hostname) $(date '+%d.%m.%Y %H:%M') ===";
+esxcfg-scsidevs -a;
+[ -x /opt/smartstorageadmin/ssacli/bin/ssacli ] && /opt/smartstorageadmin/ssacli/bin/ssacli ctrl all show config detail || echo "ssacli not installed";
+A=$(ls /opt/pmc/arcconf /opt/adaptec/arcconf/arcconf 2>/dev/null | head -n 1); [ -n "$A" ] && $A getconfig 1 AL || echo "arcconf not installed";
+L=$(ls /opt/lsi/storcli/storcli /opt/lsi/storcli64/storcli64 /opt/lsi/perccli/perccli 2>/dev/null | head -n 1); [ -n "$L" ] && $L /call show all || echo "LSI tool not installed";
+esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.|Display Name:|   Size:|   Status:|Is SSD:|Is Local:';
+for d in $(esxcli storage core device list | grep -E '^(naa|t10|eui|mpx)\.'); do echo "== $d"; esxcli storage core device smart get -d $d 2>&1; done;
+echo "=== FILESYSTEMS ==="; esxcli storage filesystem list;
+echo "=== LOG ==="; grep -ihE 'degraded|failed|offline|medium error|permanent device loss|lost access' /var/log/vmkernel.log /var/log/vobd.log 2>/dev/null | tail -n 40;
 echo "=== END ==="`;
 const SCRIPT=c=>({c:`powershell -ExecutionPolicy Bypass -File C:\\RaidCheck\\Check-RaidStatus.ps1 -Client "${c}"`,d:'Универсальный скрипт (вкладка «Инструкция»). Вставьте содержимое C:\\RaidCheck\\*.txt'});
 const LSI={gui:'LSI Storage Authority (LSA) или MegaRAID Storage Manager',cmds:[
@@ -617,7 +618,7 @@ function parse(t){
  if(!t.trim())return r;
  const D=new Map();
  const add=d=>{const k=d.slot||('#'+D.size);d.slot=k;const o=D.get(k)||{};for(const [a,b] of Object.entries(d))if(b!==''&&b!=null&&b!==false)o[a]=b;D.set(k,o)};
- if(/CLI Version|storcli|perccli|DG\/VD|EID:Slt/i.test(t)){
+ if(/CLI Version|DG\/VD|EID:Slt/i.test(t)){
   r.fmt.push('LSI storcli');
   for(const m of t.matchAll(/^\s*(\d+\/\d+)\s+(RAID\d+|Cac\d+)\s+(\S+)\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+([\d.]+\s*[KMGT]B)\s*(.*)$/gm))r.vols.push({id:m[1],lvl:m[2],size:m[4],st:m[3],name:m[5].trim()});
   for(const m of t.matchAll(/^\s*(\d*:\d+)\s+(\d+|-)\s+([A-Za-z]+)\s+(\S+)\s+([\d.]+\s*[KMGT]B)\s+(\w+)\s+(HDD|SSD)\s+\S+\s+\S+\s+\S+\s+(.+?)\s+[UDT-]\s+\S+\s*$/gm))add({slot:m[1].replace(/^:/,''),st:m[3],size:m[5],type:m[6]+' '+m[7],model:m[8].trim()});
@@ -630,7 +631,7 @@ function parse(t){
   if(!r.ctrl.length&&pn)r.ctrl.push({name:pn,st:''});
   for(const m of t.matchAll(/^\s*(CVPM\S*|iBBU\S*|BBU\S*|CVFM\S*)\s+([A-Za-z]+)/gm))r.bat.push({name:m[1],st:m[2]});
  }
- if(/Firmware state:|Virtual Drive:\s*\d|MegaCli/i.test(t)){
+ if(/Firmware state:|Virtual Drive:\s*\d|Adapter #\d/i.test(t)){
   r.fmt.push('LSI MegaCli');
   for(const b of t.split(/(?=Virtual Drive:\s*\d+)/).slice(1))r.vols.push({id:grab(b,/Virtual Drive:\s*(\d+)/),lvl:'RAID '+grab(b,/RAID Level\s*:\s*Primary-(\d+)/),size:grab(b,/^Size\s*:\s*(.+)$/m),st:grab(b,/^State\s*:\s*(.+)$/m),name:grab(b,/^Name\s*:\s*(.*)$/m)});
   for(const b of t.split(/(?=Enclosure Device ID:)/).slice(1)){
