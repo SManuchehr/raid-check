@@ -197,6 +197,7 @@ dialog::backdrop{background:#000a}
 </main>
 
 <dialog id="dlg"><div class="mh"><b id="dlt">Акт</b><span><button class="sm pri" id="dcp">Копировать для Word</button> <button class="sm" id="dcl">Закрыть</button></span></div><div class="paper" id="dpp"></div></dialog>
+<dialog id="dls"><div class="mh"><b>Ссылка на отчёт</b><span><button class="sm pri" id="dsc">Копировать ссылку</button> <button class="sm" id="dso">Открыть</button> <button class="sm" id="dsx">Закрыть</button></span></div><div class="paper" id="dsp"></div></dialog>
 <div class="toast" id="toast"></div>
 
 <script type="text/plain" id="ps1"><#
@@ -533,12 +534,57 @@ css.textContent=`#gate[hidden]{display:none!important}#gate{position:fixed;inset
 #gate .or{display:flex;align-items:center;gap:10px;color:#a3aedb;font-size:14px;margin:14px 0 8px}#gate .or:before,#gate .or:after{content:"";flex:1;border-top:1px solid #263572}
 #gate .err{color:#ffb4a6;min-height:1.4em;font-size:15px}#gate .lnk{background:none;border:0;color:#4fc1c6;min-height:32px;padding:0;width:auto;font-weight:500;text-decoration:underline}
 .uchip{display:flex;gap:10px;align-items:center;margin-left:auto;flex:none;padding:6px 0;white-space:nowrap}.uchip .tag{font-size:13px;padding:3px 10px}.uchip button.sm{min-height:34px;padding:4px 14px}@media(max-width:700px){.uchip .mut{display:none}}.uchip b{font-weight:700}
-#v-acc table input,#v-acc table select{padding:6px 8px}`;
+#v-acc table input,#v-acc table select{padding:6px 8px}
+.shr-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.shr-hd h1{font-size:clamp(30px,4.4vw,54px);line-height:1.05;margin:14px 0 10px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:24px}
+.kpi{background:var(--p1);border:1px solid var(--line);border-left:6px solid var(--c);border-radius:14px;padding:14px 18px}
+.kpi b{display:block;font-size:40px;line-height:1.05}.kpi span{color:var(--mut)}
+.shr-foot{font-size:14px;margin-top:22px}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{:root{--bg:#fff;--p1:#fff;--p2:#fff;--line:#c9cfe3;--ink:#111;--mut:#555;--warn:#c9a400}body{background:#fff!important;color:#111}.noprint{display:none!important}.card,.kpi{break-inside:avoid}.band{padding:14px 0}.bars .tr,.hist .stk,ul.iss li{background:#eef0f7}}`;
 document.head.appendChild(css);
 const gate=document.createElement('div');gate.id='gate';
 const showGate=h=>{gate.innerHTML='<div class="bx"><h1>Проверка дисков серверов<\/h1>'+h+'<\/div>';if(!gate.isConnected)document.body.appendChild(gate);gate.hidden=false};
 const P=()=>CFG&&Array.isArray(CFG.providers)?CFG.providers:['google','password'];
 if(!CFG||!CFG.apiKey){showGate('<p>Вход ещё не настроен: в сборку не добавлены настройки Firebase (firebase-config.json).<\/p>');return}
+const SHR=new URLSearchParams(location.search).get('r');
+if(SHR){shareView(SHR);return}
+
+async function shareView(id){
+ document.title='Отчёт о проверке дисков серверов';
+ document.body.innerHTML='<main class="band"><div class="in"><p class="mut">Загрузка отчёта…<\/p><\/div><\/main>';
+ let d=null;
+ try{const [{initializeApp},F]=await Promise.all([import(SDK+'firebase-app.js'),import(SDK+'firebase-firestore.js')]);
+  const s=await F.getDoc(F.doc(F.getFirestore(initializeApp(CFG)),'shares',id));d=s.exists()?s.data():null}catch(e){d=null}
+ if(!d||!Array.isArray(d.rows)){document.body.innerHTML='<main class="band"><div class="in" style="max-width:640px"><h1>Отчёт недоступен<\/h1><p class="mut">Ссылка недействительна: срок её действия истёк или её отозвали. Попросите новую ссылку у того, кто её прислал.<\/p><\/div><\/main>';return}
+ const LB={ok:'Исправно',warn:'Требует внимания',fail:'Неисправно',unk:'Не распознано',none:'Не проверено'};
+ const CL={ok:'var(--ok)',warn:'var(--warn)',fail:'var(--fail)',unk:'var(--unk)',none:'var(--none)',info:'var(--unk)'};
+ const dt=x=>x&&x.toDate?x.toDate():null,fd=x=>x?x.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}):'';
+ const c=d.counts||{},tot=d.total||d.rows.length,done=tot-(c.none||0);
+ const kpi=['ok','warn','fail','none'].map(k=>`<div class="kpi" style="--c:${CL[k]}"><b>${c[k]||0}<\/b><span>${LB[k]}<\/span><\/div>`).join('');
+ const dbars=d.rows.filter(r=>r.disks).map(r=>{const g=r.disks,n=g.total||1;return `<div class="r"><span>${esc(r.n)} <span class="mut">${esc(r.s)}<\/span><\/span><span class="tr">${['ok','warn','fail'].map(k=>g[k]?`<i style="width:${g[k]/n*100}%;--c:${CL[k]}"><\/i>`:'').join('')}<\/span><span>${g.total} дис.<\/span><\/div>`}).join('')||'<p class="mut">Нет проверенных серверов.<\/p>';
+ const hist=(d.hist||[]).map(h=>`<div class="c"><div class="stk">${['ok','warn','fail'].map(k=>h[k]?`<i style="height:${h[k]/tot*100}%;--c:${CL[k]}" title="${LB[k]}: ${h[k]}"><\/i>`:'').join('')}<\/div><small>${esc(h.m)}<\/small><\/div>`).join('');
+ const iss=(d.issues||[]);
+ const rows=d.rows.map(r=>`<tr><td><b>${esc(r.n)}<\/b><br><span class="mut">${esc(r.s)}<\/span><\/td><td>${esc(r.ctrl)}<\/td><td>${(r.vols||[]).map(esc).join('<br>')||'—'}<\/td><td>${r.disks?r.disks.total||'—':'—'}<\/td><td class="st" style="--c:${CL[r.v]||CL.none}">${LB[r.v]||r.v}${r.note?`<br><span class="mut" style="font-weight:400">${esc(r.note)}<\/span>`:''}<\/td><td>${r.at?esc(r.who||'—')+'<br><span class="mut">'+new Date(r.at).toLocaleDateString('ru-RU')+'<\/span>':'—'}<\/td><\/tr>`).join('');
+ const cr=dt(d.created),ex=dt(d.exp);
+ document.body.innerHTML=`<header class="band shr-hd"><div class="in">
+  <div class="shr-top"><span class="mut">Отчёт о проверке дисковой подсистемы серверов · ${esc(d.monName)}<\/span><button class="noprint" id="shr-pr">Сохранить в PDF / печать<\/button><\/div>
+  <h1>${esc(d.title)}<\/h1>
+  <p class="mut" style="margin:0">Проверено ${done} из ${tot} серверов${d.org?' · исполнитель: '+esc(d.org):''} · подготовил ${esc(d.by_name||d.by_email||'')}${cr?', '+fd(cr):''}<\/p>
+  <div class="kpis">${kpi}<\/div><\/div><\/header>
+ <main class="band" style="padding-top:0"><div class="in">
+  <div class="grid2">
+   <div class="card"><h3>Диски по серверам<\/h3><div class="bars" style="margin-top:10px">${dbars}<\/div><div class="leg"><span><i style="--c:var(--ok)"><\/i>в норме<\/span><span><i style="--c:var(--warn)"><\/i>ошибки, SMART, перестроение<\/span><span><i style="--c:var(--fail)"><\/i>отказ<\/span><\/div><\/div>
+   <div class="card"><h3>Статусы за полгода<\/h3><div class="hist">${hist}<\/div><div class="leg">${['ok','warn','fail'].map(k=>`<span><i style="--c:${CL[k]}"><\/i>${LB[k]}<\/span>`).join('')}<\/div><\/div>
+  <\/div>
+  <div class="card" style="margin-top:20px"><h3>Замечания и рекомендации<\/h3>${iss.length?`<ul class="iss">${iss.map(i=>`<li style="--c:${CL[i.l]||CL.info}"><b>${esc(i.n)}<\/b>: ${esc(i.rec)}<small>${esc(i.t)}<\/small><\/li>`).join('')}<\/ul>`:'<p class="mut">Замечаний нет.<\/p>'}<\/div>
+  <div class="card" style="margin-top:20px"><h3>Сводка по серверам<\/h3><div class="scroll"><table class="stack"><thead><tr><th>Клиент / сервер<\/th><th>Контроллер<\/th><th>Тома<\/th><th>Диски<\/th><th>Заключение<\/th><th>Проверил<\/th><\/tr><\/thead><tbody>${rows}<\/tbody><\/table><\/div><\/div>
+  <p class="mut shr-foot">Снимок отчёта на ${cr?fd(cr):'момент создания ссылки'}. Проверка удалённая, штатными средствами вендора RAID-контроллера и ОС, только чтение.${ex?' Ссылка действует до '+fd(ex)+'.':''}<\/p>
+ <\/div><\/main>`;
+ document.getElementById('shr-pr').onclick=()=>print();
+}
+
 showGate('<p>Загрузка…<\/p>');
 
 (async()=>{
@@ -584,7 +630,7 @@ showGate('<p>Загрузка…<\/p>');
   let SRV=[];
   try{SRV=(await F.getDocs(F.collection(db,'servers'))).docs.map(d=>d.data()).filter(s=>s&&s.id).sort((a,b)=>(a.ord??999)-(b.ord??999))}catch(e){showGate(`<p>Нет доступа к списку серверов (${esc(e.code||e.message)}).<\/p>${outBtn}`);bindOut();return}
   const name=u.displayName?`${u.displayName} (${em})`:em;
-  window.FBX={uid:u.uid,email:em,name,role,save,del,attach};
+  window.FBX={uid:u.uid,email:em,name,role,save,del,attach,share};
   if(!SRV.length){
    if(role==='admin'){showGate(`<p>Список серверов в базе пуст. Загрузите файл переноса <b>firebase-import.json<\/b>: в нём серверы и уже сохранённые проверки.<\/p><input type="file" id="g-imp" accept=".json,application/json"><div class="err" id="g-err"><\/div>${outBtn}`);bindOut();q('#g-imp').onchange=ev=>importFile(ev.target.files[0],t=>q('#g-err').textContent=t)}
    else{showGate(`<p>Список серверов ещё не загружен администратором.<\/p>${outBtn}`);bindOut()}
@@ -595,6 +641,14 @@ showGate('<p>Загрузка…<\/p>');
   if(role==='admin')adminTab();
  });
 
+ async function share(data){
+  const u=window.FBX,a=new Uint8Array(18);crypto.getRandomValues(a);
+  const id=btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const exp=new Date(Date.now()+90*864e5);
+  const clean=JSON.parse(JSON.stringify(data));
+  await F.setDoc(F.doc(db,'shares',id),{...clean,by_uid:u.uid,by_email:u.email,by_name:u.name,created:F.serverTimestamp(),exp:F.Timestamp.fromDate(exp)});
+  return {url:location.origin+location.pathname+'?r='+id,exp};
+ }
  async function save(k,o,prev){
   const u=window.FBX,b=F.writeBatch(db),hid=k+'@'+o.at;
   const rec={...o,who:u.name,who_uid:u.uid,who_email:u.email,ts:F.serverTimestamp()};
@@ -640,6 +694,7 @@ showGate('<p>Загрузка…<\/p>');
   <form id="acc-f" class="row" style="align-items:end"><div><label for="acc-e">Почта (Google, Microsoft или учётная запись с паролем)<\/label><input id="acc-e" type="email" required><\/div><div><label for="acc-r">Роль<\/label><select id="acc-r">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}"${k==='viewer'?' selected':''}>${v}<\/option>`).join('')}<\/select><\/div><div><button class="pri" type="submit">Добавить / изменить<\/button><\/div><\/form>
   <p class="mut" style="font-size:14px">Для входа по паролю сначала создайте учётную запись в консоли Firebase → Authentication → Users → Add user; при первом входе человек подтвердит почту.<\/p><\/div>
   <div class="card" style="margin-top:20px"><h3>Журнал изменений<\/h3><div class="scroll"><table class="stack"><thead><tr><th>Когда<\/th><th>Кто<\/th><th>Действие<\/th><th>Проверка<\/th><th>Было<\/th><\/tr><\/thead><tbody id="acc-h"><tr><td colspan="5">Загрузка…<\/td><\/tr><\/tbody><\/table><\/div><\/div>
+  <div class="card" style="margin-top:20px"><h3>Ссылки на отчёты<\/h3><p class="mut">Ссылки для просмотра отчёта без входа. Отозванная ссылка сразу перестаёт открываться.<\/p><div class="scroll"><table class="stack"><thead><tr><th>Создана<\/th><th>Кто<\/th><th>Месяц<\/th><th>Действует до<\/th><th><\/th><\/tr><\/thead><tbody id="acc-s"><tr><td colspan="5">Загрузка…<\/td><\/tr><\/tbody><\/table><\/div><\/div>
   <div class="card" style="margin-top:20px"><h3>Список серверов<\/h3><p class="mut">Обновить список и перенести проверки — файл firebase-import.json.<\/p><input type="file" id="acc-imp" accept=".json,application/json"><p class="mut" id="acc-is"><\/p><\/div><\/div>`;
   q('main').appendChild(sec);
   const sync=()=>{const on=location.hash==='#acc';sec.hidden=!on;a.classList.toggle('on',on);if(on)['check','report','guide'].forEach(k=>{q('#v-'+k).hidden=true;q('#t-'+k).classList.remove('on')})};
@@ -647,6 +702,10 @@ showGate('<p>Загрузка…<\/p>');
   const LBV={ok:'исправно',warn:'требует внимания',fail:'неисправно',unk:'не распознано'};
   F.onSnapshot(F.collection(db,'roles'),s=>{q('#acc-l').innerHTML=s.docs.map(d=>{const me=d.id===window.FBX.email;return `<tr><td>${esc(d.id)}${me?' (вы)':''}<\/td><td>${esc(ROLES[d.data().role]||d.data().role)}<\/td><td>${me?'':`<button class="sm" data-rm="${esc(d.id)}">Убрать доступ<\/button>`}<\/td><\/tr>`}).join('')||'<tr><td colspan="3">Пусто<\/td><\/tr>'});
   F.onSnapshot(F.query(F.collection(db,'history'),F.orderBy('ts','desc'),F.limit(100)),s=>{q('#acc-h').innerHTML=s.docs.map(d=>{const h=d.data(),p=h.prev;return `<tr><td>${esc(new Date(h.at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}))}<\/td><td>${esc(h.name||h.email)}<\/td><td>${h.action==='delete'?'удалил':'сохранил'+(h.v?' — '+esc(LBV[h.v]||h.v):'')}<\/td><td>${esc(h.key)}<\/td><td>${p?esc((LBV[p.v]||p.v||'')+', '+(p.who||'')+', '+(p.at?new Date(p.at).toLocaleDateString('ru-RU'):'')):'новая'}<\/td><\/tr>`}).join('')||'<tr><td colspan="5">Пока пусто<\/td><\/tr>'},e=>q('#acc-h').innerHTML=`<tr><td colspan="5">${esc(e.code||e.message)}<\/td><\/tr>`);
+  const base=location.origin+location.pathname+'?r=';
+  F.onSnapshot(F.query(F.collection(db,'shares'),F.orderBy('created','desc'),F.limit(100)),s=>{const now=Date.now();q('#acc-s').innerHTML=s.docs.map(d=>{const x=d.data(),cr=x.created&&x.created.toDate?x.created.toDate():null,ex=x.exp&&x.exp.toDate?x.exp.toDate():null,live=ex&&ex.getTime()>now;return `<tr><td>${cr?esc(cr.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})):'—'}<\/td><td>${esc(x.by_name||x.by_email)}<\/td><td>${esc(x.monName||x.mon)}<\/td><td>${ex?esc(ex.toLocaleDateString('ru-RU')):'—'}${live?'':' (истекла)'}<\/td><td>${live?`<button class="sm" data-cs="${esc(base+d.id)}">Копировать<\/button> `:''}<button class="sm" data-rs="${esc(d.id)}">${live?'Отозвать':'Удалить'}<\/button><\/td><\/tr>`}).join('')||'<tr><td colspan="5">Ссылок пока нет<\/td><\/tr>'},e=>q('#acc-s').innerHTML=`<tr><td colspan="5">${esc(e.code||e.message)}<\/td><\/tr>`);
+  sec.addEventListener('click',async ev=>{const c=ev.target.closest('[data-cs]');if(c){try{await navigator.clipboard.writeText(c.dataset.cs);c.textContent='Скопировано'}catch(e){prompt('Ссылка:',c.dataset.cs)}return}
+   const b=ev.target.closest('[data-rs]');if(!b)return;if(!confirm('Отозвать ссылку? Отчёт по ней больше не откроется.'))return;try{await F.deleteDoc(F.doc(db,'shares',b.dataset.rs))}catch(e){alert(e.code||e.message)}});
   q('#acc-f').addEventListener('submit',async ev=>{ev.preventDefault();const em=q('#acc-e').value.trim().toLowerCase(),r=q('#acc-r').value;if(em===window.FBX.email){alert('Свою роль изменить нельзя');return}
    try{await F.setDoc(F.doc(db,'roles',em),{role:r,by:window.FBX.email,at:new Date().toISOString()});q('#acc-e').value=''}catch(e){alert('Не сохранено: '+(e.code||e.message))}});
   sec.addEventListener('click',async ev=>{const b=ev.target.closest('[data-rm]');if(!b)return;if(!confirm('Убрать доступ у '+b.dataset.rm+'?'))return;try{await F.deleteDoc(F.doc(db,'roles',b.dataset.rm))}catch(e){alert(e.code||e.message)}});
@@ -1024,7 +1083,7 @@ function report(){
  const iss=rows.filter(x=>x.r&&x.r.issues.length);
  $('#rep').innerHTML=`
  <div class="rh"><div><span class="mut">Отчёт за ${monName(st.mon)}</span><h2 style="font-size:clamp(26px,3.4vw,40px);margin:6px 0 0">${esc(title)}</h2></div>
- <div class="acts" style="margin:0"><button class="pri" id="cprep">Копировать отчёт для Word</button></div></div>
+ <div class="acts" style="margin:0">${FBM&&!RO?'<button class="pri" id="shrep">Ссылка для просмотра</button>':''}<button${FBM&&!RO?'':' class="pri"'} id="cprep">Копировать отчёт для Word</button></div></div>
  <div class="row" style="margin-top:0"><div><label for="org">Исполнитель (организация) для актов</label><input id="org" value="${esc(st.org||'')}"></div></div>
  <div class="grid2">
   <div class="card"><h3>Диски по серверам</h3><div class="bars" style="margin-top:10px">${dbars}</div><div class="leg"><span><i style="--c:var(--ok)"></i>в норме</span><span><i style="--c:var(--warn)"></i>ошибки, SMART, перестроение</span><span><i style="--c:var(--fail)"></i>отказ</span></div></div>
@@ -1035,6 +1094,25 @@ function report(){
  <div class="card" style="margin-top:20px"><h3>Сводка по серверам</h3><div class="scroll"><table class="stack"><thead><tr><th>Клиент / сервер</th><th>Контроллер</th><th>Тома</th><th>Диски</th><th>Заключение</th><th>Проверил</th><th>Акт</th></tr></thead><tbody>
  ${rows.map(({s,r,v})=>`<tr><td><b>${esc(s.n)}</b><br><span class="mut">${esc(s.s)}</span></td><td>${esc(r?.p.ctrl[0]?.name||V[s.v].t)}</td><td>${r?r.p.vols.map(x=>esc(x.lvl)+' '+esc(x.st)).join('<br>')||'—':'—'}</td><td>${r?(r.p.disks||[]).length||'—':'—'}</td><td class="st" style="--c:${CL[v]}">${LB[v]}${r?.note?`<br><span class="mut" style="font-weight:400">${esc(r.note)}</span>`:''}</td><td>${r?esc(r.who||'—')+'<br><span class="mut">'+new Date(r.at).toLocaleDateString('ru-RU')+'</span>':'—'}</td><td>${r?`<button class="sm" data-act="${s.id}">Акт</button>`:''}</td></tr>`).join('')}
  </tbody></table></div></div>`;
+}
+function snap(){
+ const rows=S.map(s=>{const r=rec(s.id),v=verd(s.id);let disks=null;
+  if(r){const d=r.p.disks||[];const g={total:d.length,ok:0,warn:0,fail:0};d.forEach(x=>{const bad=x.st&&!OKD.test(x.st);g[bad?(BUSY.test(x.st)||/predict/i.test(x.st)?'warn':'fail'):(x.media>0||x.pred>0||x.smart?'warn':'ok')]++});disks=g}
+  return {n:s.n,s:s.s,v,ctrl:(r&&r.p.ctrl&&r.p.ctrl[0]&&r.p.ctrl[0].name)||V[s.v].t,vols:r?(r.p.vols||[]).map(x=>[x.lvl,x.size,x.st].filter(Boolean).join(' ')):[],disks,note:r?.note||'',who:r?.who||'',at:r?.at||'',space:r?(r.p.space||[]).map(x=>({vol:x.vol||'',pct:x.pct??null})):[]}});
+ const c={ok:0,warn:0,fail:0,unk:0,none:0};rows.forEach(x=>c[x.v]++);const done=S.length-c.none;
+ const title=!done?`За ${monName(st.mon)} проверок пока нет`:c.fail?`${c.fail} ${c.fail===1?'сервер неисправен':'сервера неисправны'}, ${c.warn} требуют внимания`:c.warn?`${c.warn} из ${done} проверенных требуют внимания`:`Все ${done} проверенных серверов исправны`;
+ const issues=[];S.forEach(s=>{const r=rec(s.id);if(r)(r.issues||[]).forEach(i=>issues.push({n:s.n+' — '+s.s,l:i.l,t:i.t||'',rec:i.rec||''}))});
+ const ms=[];let m=st.mon;for(let i=0;i<6;i++){ms.unshift(m);m=prevMon(m)}
+ const hist=ms.map(mm=>{const h={m:new Date(+mm.slice(0,4),+mm.slice(5)-1,1).toLocaleDateString('ru-RU',{month:'short'}),ok:0,warn:0,fail:0};S.forEach(s=>{const v=verd(s.id,mm);if(h[v]!=null)h[v]++});return h});
+ return {mon:st.mon,monName:monName(st.mon),title,counts:c,total:S.length,org:st.org||'',rows,issues,hist};
+}
+async function shareRep(){
+ const b=$('#shrep');b.disabled=true;b.textContent='Создаю ссылку…';
+ try{const r=await window.FBX.share(snap());
+  $('#dsp').innerHTML=`<p style="margin-top:0">Отчёт за <b>${esc(monName(st.mon))}</b> в режиме просмотра. Ссылку можно отправить кому угодно: вход не нужен, изменить ничего нельзя. Выводы команд в отчёт не попадают — только заключения.</p><p><input id="dsu" readonly value="${esc(r.url)}" style="width:100%;color:#111;background:#f3f4f8;border:1px solid #ccd"></p><p style="margin-bottom:0">Ссылка действует до <b>${r.exp.toLocaleDateString('ru-RU')}</b>. Это снимок на текущий момент: после новых проверок создайте новую ссылку. Отозвать ссылку досрочно можно на вкладке «Доступ».</p>`;
+  $('#dsc').dataset.u=r.url;$('#dls').showModal();$('#dsu').select();
+ }catch(e){toast('Ссылка не создана: '+(e.code||e.message))}
+ b.disabled=false;b.textContent='Ссылка для просмотра';
 }
 function repHtml(){
  const td='border:1px solid #000;padding:3px 6px;font-size:10pt;vertical-align:top';
@@ -1079,7 +1157,7 @@ document.addEventListener('click',e=>{
  if(b.dataset.id){if($('#raw')){const r0=rec(st.sel),val=$('#raw').value;if(val!==(r0?r0.raw:''))st.draft[st.sel]=val;else delete st.draft[st.sel]}st.sel=b.dataset.id;list();pane();if(innerWidth<860)$('#pane').scrollIntoView({behavior:'smooth'});return}
  if(b.dataset.copy!=null){copyText(b.dataset.copy);return}
  if(b.dataset.act){const s=S.find(x=>x.id===b.dataset.act);$('#dlt').textContent='Акт: '+s.n+' — '+s.s;$('#dpp').innerHTML=actHtml(s);$('#dcp').dataset.sid=s.id;$('#dlg').showModal();return}
- if(b.id==='save')save();else if(b.id==='clr')clr();else if(b.id==='cprep')copyHtml(repHtml());
+ if(b.id==='save')save();else if(b.id==='clr')clr();else if(b.id==='cprep')copyHtml(repHtml());else if(b.id==='shrep')shareRep();else if(b.id==='dsc')copyText(b.dataset.u);else if(b.id==='dso')open($('#dsc').dataset.u,'_blank','noopener');else if(b.id==='dsx')$('#dls').close();
  else if(b.id==='dcp')copyHtml(actHtml(S.find(x=>x.id===b.dataset.sid)));else if(b.id==='dcl')$('#dlg').close();
  else if(b.id==='expfb'||b.id==='expcp'){const tx=JSON.stringify({servers:S.map((s,i)=>({...s,ord:i})),checks:Object.values(st.recs)});if(b.id==='expcp')copyText(tx);else (async()=>{const dl=await window.claude?.use?.('downloads').catch(()=>null);if(dl){try{await dl.save({filename:'firebase-import.json',data:tx});toast('Файл сохранён')}catch(e){toast('Сохранение отменено; можно «Копировать как текст»')}}else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([tx],{type:'application/json'}));a.download='firebase-import.json';document.body.appendChild(a);a.click();a.remove();toast('Файл сохраняется; если не скачался — «Копировать как текст»')}})()}
  else if(b.id==='cpps')copyText($('#ps1').textContent.trim());
